@@ -1,5 +1,7 @@
 import argparse
 import json
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
 import uvicorn
@@ -13,6 +15,7 @@ from search import public_search, rank, site_search
 from web import FetchError
 
 app = FastAPI(title="Produck Agent Search", version="0.1.0")
+app.mount("/search", StaticFiles(directory=Path(__file__).parent / "docs", html=True), name="search")
 
 
 class RequestBody(BaseModel):
@@ -58,11 +61,13 @@ async def fetch_error(request: Request, error: FetchError):
 
 @app.get("/")
 def home():
-    return {"contract": "agent-search/1", "docs": "/docs"}
+    return {"contract": "agent-search/1", "docs": "/docs", "search": "/search/"}
 
 
 @app.post("/find")
 def find(body: FindRequest):
+    if not body.query.strip():
+        raise FetchError("unsupported", "Enter a search query.")
     max_age = body.freshness.max_age_days if body.freshness else None
     candidates = []
     if body.source:

@@ -45,3 +45,7 @@ Expected output includes `Engine smoke check passed.` See the live [benchmark gu
 ## Fasten browser demo
 
 [Search with Fasten](https://shaanali821.github.io/fasten/). The static site in docs/ uses Wikipedia's API and ranks pages and passages by word overlap, title matches and result order. Use the Python server above for the full benchmark API and BM25 ranking.
+
+## Backend search interface
+
+With the Python service running, visit `/search/` on that server to run discovery, inspection and passage retrieval through FastAPI. The standalone GitHub Pages version uses Wikipedia directly. Run `python -m unittest` in the activated virtual environment to check ranking, extraction and URL validation offline.

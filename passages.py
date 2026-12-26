@@ -56,8 +56,8 @@ def extract(body, media):
     page_title = soup.title.get_text(" ", strip=True) if soup.title else "Document"
     stamp = soup.select_one('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')
     published = iso_date(stamp.get("content")) if stamp else None
-    root = soup.find("main") or soup.find(id="mw-content-text") or soup.body or soup
-    for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true]"):
+    root = soup.find(id="mw-content-text") or soup.find("main") or soup.body or soup
+    for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true], [role=navigation], .navbox, .sidebar, .mw-editsection, .mw-portlet, .metadata, .hatnote, sup.reference"):
         element.decompose()
 
     chunks = []
@@ -112,5 +112,5 @@ def order_passages(passages, query):
     query_terms = set(terms(query))
     return sorted(passages, reverse=True, key=lambda passage: (
         2 * len(query_terms & set(terms(passage.title)))
-        + len(query_terms & set(terms(passage.content)))
+        + len(query_terms & set(terms(passage.content))), passage.kind == "section", len(passage.content) >= 100
     ))

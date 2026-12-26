@@ -2,6 +2,8 @@ import json
 import math
 import os
 import re
+import time
+from functools import lru_cache
 from collections import Counter
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -83,6 +85,11 @@ def site_search(search_url, query):
 
 
 def public_search(query, max_age_days):
+    return cached_search(query, max_age_days, int(time.monotonic() // 300))
+
+
+@lru_cache(maxsize=128)
+def cached_search(query, max_age_days, cache_window):
     key = os.getenv("BRAVE_SEARCH_API_KEY")
     if key:
         params = {"q": query[:400], "count": 20}
