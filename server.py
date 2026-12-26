@@ -1,0 +1,121 @@
+import argparse
+import json
+from typing import Literal
+
+import uvicorn
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, Field
+
+from passages import get_page, order_passages
+from search import public_search, rank, site_search
+from web import FetchError
+
+app = FastAPI(title="Produck Agent Search", version="0.1.0")
+
+
+class RequestBody(BaseModel):
+    contract: Literal["agent-search/1"]
+
+
+class Freshness(BaseModel):
+    max_age_days: int = Field(gt=0)
+
+
+class Source(BaseModel):
+    search_url: str = Field(min_length=1, max_length=4000)
+
+
+class FindRequest(RequestBody):
+    query: str = Field(min_length=1, max_length=4000)
+    role: str | None = None
+    freshness: Freshness | None = None
+    source: Source | None = None
+
+
+class PageRequest(RequestBody):
+    url: str = Field(min_length=1, max_length=4000)
+
+
+class InspectRequest(PageRequest):
+    query: str = Field(max_length=4000)
+
+
+class OpenRequest(PageRequest):
+    slice_id: str = Field(min_length=1, max_length=200)
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request: Request, error: RequestValidationError):
+    return JSONResponse({"error": {"code": "unsupported", "message": "Invalid benchmark request."}})
+
+
+@app.exception_handler(FetchError)
+async def fetch_error(request: Request, error: FetchError):
+    return JSONResponse({"error": {"code": error.code, "message": str(error)}})
+
+
+@app.get("/")
+def home():
+    return {"contract": "agent-search/1", "docs": "/docs"}
+
+
+@app.post("/find")
+def find(body: FindRequest):
+    max_age = body.freshness.max_age_days if body.freshness else None
+    candidates = []
+    if body.source:
+        try:
+            candidates = list(site_search(body.source.search_url, body.query))
+        except (FetchError, ValueError):
+            pass
+    if not candidates:
+        try:
+            candidates = public_search(body.query, max_age)
+        except (ValueError, KeyError) as error:
+            raise FetchError("internal", "Search provider returned unreadable results.") from error
+    return {"results": rank(candidates, body.query, body.role, max_age)}
+
+
+@app.post("/inspect")
+def inspect(body: InspectRequest):
+    try:
+        _, passages = get_page(body.url)
+    except FetchError as error:
+        if error.status in {401, 403, 404}:
+            code = "not_found" if error.status == 404 else "login_required"
+            return {"outline": [], "warnings": [{"code": code, "detail": str(error)}]}
+        raise
+    ordered = order_passages(passages, body.query)
+    warnings = []
+    if not ordered or len(ordered) > 200:
+        detail = "No readable passages were found." if not ordered else "Only the top 200 passages are listed."
+        warnings.append({"code": "partial", "detail": detail})
+    outline = []
+    response_size = 1500
+    for passage in ordered[:200]:
+        item = passage.outline()
+        response_size += len(json.dumps(item, ensure_ascii=False).encode()) + 1
+        if response_size > 64 * 1024:
+            warnings.append({"code": "partial", "detail": "The outline reached the response size limit."})
+            break
+        outline.append(item)
+    return {"outline": outline, "warnings": warnings}
+
+
+@app.post("/open")
+def open_passage(body: OpenRequest):
+    published, passages = get_page(body.url)
+    for passage in passages:
+        if passage.slice_id == body.slice_id:
+            return {"slice_id": passage.slice_id, "kind": passage.kind, "content": passage.content,
+                    "date": published, "warnings": []}
+    raise FetchError("not_found", "No passage with that ID exists at this URL.")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Run the Produck search engine.")
+    parser.add_argument("--port", type=int, default=8787)
+    args = parser.parse_args()
+    uvicorn.run(app, host="127.0.0.1", port=args.port, access_log=False)

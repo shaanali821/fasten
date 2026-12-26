@@ -1,0 +1,116 @@
+import hashlib
+import re
+import textwrap
+import time
+from dataclasses import dataclass
+from functools import lru_cache
+
+from bs4 import BeautifulSoup
+
+from search import iso_date, terms
+from web import FetchError, fetch
+
+
+@dataclass(frozen=True)
+class Passage:
+    slice_id: str
+    kind: str
+    title: str
+    content: str
+
+    def outline(self):
+        return {"slice_id": self.slice_id, "kind": self.kind, "title": self.title,
+                "tokens": len(re.findall(r"\w+|[^\w\s]", self.content))}
+
+
+def table_contents(table):
+    rows = []
+    for row in table.find_all("tr"):
+        if row.find_parent("table") is not table:
+            continue
+        cells = row.find_all(["td", "th"], recursive=False)
+        if cells:
+            values = [cell.get_text(" ", strip=True).replace("|", "/")[:500] for cell in cells]
+            rows.append((" | ".join(values), all(cell.name == "th" for cell in cells)))
+    if not rows:
+        return
+    header = rows[0][0] if rows[0][1] else ""
+    prefix = header[:1000] + "\n" if header else ""
+    lines = [row[:3200] for row, _ in (rows[1:] if header else rows)]
+    batch = prefix
+    for line in lines:
+        if len(batch) + len(line) > 4400 and batch != prefix:
+            yield batch.strip()
+            batch = prefix
+        batch += line + "\n"
+    if batch.strip():
+        yield batch.strip()
+
+
+def extract(body, media):
+    if media == "text/plain":
+        return "Document", None, [("section", "Document", chunk) for chunk in textwrap.wrap(body.decode("utf-8", "replace"), 3600)]
+    if media not in {"text/html", "application/xhtml+xml"}:
+        raise FetchError("unsupported", "This version reads HTML and plain text.")
+    soup = BeautifulSoup(body, "html.parser")
+    page_title = soup.title.get_text(" ", strip=True) if soup.title else "Document"
+    stamp = soup.select_one('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')
+    published = iso_date(stamp.get("content")) if stamp else None
+    root = soup.find("main") or soup.find(id="mw-content-text") or soup.body or soup
+    for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true]"):
+        element.decompose()
+
+    chunks = []
+    title = page_title
+    buffer = []
+
+    def flush():
+        content = "\n".join(buffer)
+        for chunk in textwrap.wrap(content, 3600, replace_whitespace=False, break_long_words=True):
+            chunks.append(("section", title, chunk))
+        buffer.clear()
+
+    for element in root.find_all(re.compile(r"^(h[1-6]|table|p|li|pre|blockquote|dt|dd)$")):
+        if element.find_parent(["table", "li", "blockquote", "pre"]):
+            continue
+        if element.name == "table":
+            flush()
+            caption = element.find("caption")
+            table_title = caption.get_text(" ", strip=True) if caption else title
+            chunks.extend(("table", table_title, content) for content in table_contents(element))
+        elif re.fullmatch(r"h[1-6]", element.name):
+            flush()
+            title = element.get_text(" ", strip=True) or page_title
+        else:
+            value = element.get_text(" ", strip=True)
+            if value:
+                buffer.append(value)
+    flush()
+    if not chunks:
+        chunks.extend(("section", page_title, chunk) for chunk in textwrap.wrap(root.get_text(" ", strip=True), 3600))
+    return page_title, published, chunks
+
+
+@lru_cache(maxsize=32)
+def load_page(url, cache_window):
+    _, media, body = fetch(url)
+    _, published, chunks = extract(body, media)
+    passages = []
+    duplicate_counts = {}
+    for kind, title, content in chunks:
+        digest = hashlib.sha256(f"{kind}\n{title}\n{content}".encode()).hexdigest()[:18]
+        duplicate_counts[digest] = duplicate_counts.get(digest, 0) + 1
+        passages.append(Passage(f"{kind}-{digest}-{duplicate_counts[digest]}", kind, title[:180], content))
+    return published, passages
+
+
+def get_page(url):
+    return load_page(url, int(time.monotonic() // 300))
+
+
+def order_passages(passages, query):
+    query_terms = set(terms(query))
+    return sorted(passages, reverse=True, key=lambda passage: (
+        2 * len(query_terms & set(terms(passage.title)))
+        + len(query_terms & set(terms(passage.content)))
+    ))
