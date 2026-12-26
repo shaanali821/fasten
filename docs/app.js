@@ -23,14 +23,14 @@ const statusLine = document.querySelector('#status')
 const results = document.querySelector('#results')
 let controller
 
-const useEngine = location.pathname === '/search/'
+const apiOrigin = location.pathname === '/search/' ? location.origin : 'https://fasten-search.onrender.com'
 
 async function api(path, fields, signal) {
-  const response = await fetch('/' + path, {
+  const response = await fetch(apiOrigin + '/' + path, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({contract: 'agent-search/1', ...fields}),
-    signal
+    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
   })
   const data = await response.json()
   if (data.error) throw Error(data.error.message)
@@ -64,7 +64,7 @@ function matches(text, terms) {
 }
 
 async function wikiPassages(page, terms, signal) {
-  const [full] = await wiki({pageids:page.pageid, prop:'extracts', explaintext:1, exsectionformat:'wiki'}, signal)
+  const [full] = await wiki({titles:page.title, prop:'extracts', explaintext:1, exsectionformat:'wiki'}, signal)
   const sections = full.extract.split(/^== (.+?) ==$/m)
   const passages = []
   for (let i = 0; i < sections.length; i += 2) {
@@ -101,7 +101,14 @@ function render(page, terms, signal) {
     expand.disabled = true
     expand.textContent = 'Reading…'
     try {
-      const passages = useEngine ? await inspectResult(page, signal) : await wikiPassages(page, terms, signal)
+      let passages
+      try {
+        passages = await inspectResult(page, signal)
+      } catch (error) {
+        if (signal.aborted) return
+        passages = await wikiPassages(page, terms, signal)
+        statusLine.textContent = 'Showing passages directly from Wikipedia while Fasten is unavailable.'
+      }
       if (!passages.length) throw Error('Empty page')
       details = document.createElement('div')
       for (const passage of passages.sort((a,b) => b.score - a.score).slice(0,3)) {
@@ -134,12 +141,15 @@ async function search(query) {
   results.replaceChildren()
   statusLine.textContent = 'Searching Wikipedia…'
   try {
-    if (useEngine) {
+    try {
       const data = await api('find', {query, role:null, freshness:null}, signal)
       if (signal.aborted) return
       statusLine.textContent = data.results.length + ' results ranked by Fasten'
       data.results.forEach(item => render({...item, query, extract:item.why}, words(query), signal))
       return
+    } catch (error) {
+      if (signal.aborted) return
+      statusLine.textContent = 'Fasten unavailable. Searching Wikipedia directly…'
     }
     const pages = await wiki({generator:'search', gsrsearch:query, gsrlimit:10, prop:'extracts',
       exintro:1, explaintext:1, exchars:280, exlimit:10}, signal)
@@ -147,8 +157,11 @@ async function search(query) {
     const terms = words(query)
     const score = page => 2 * matches(page.title, terms) + matches(page.extract || '', terms) + 1 / page.index
     pages.sort((a,b) => score(b) - score(a))
-    statusLine.textContent = pages.length ? pages.length + ' ranked results' : 'No results. Try a shorter topic.'
-    pages.forEach(page => render(page, terms, signal))
+    statusLine.textContent = pages.length ? pages.length + ' results from Wikipedia directly' : 'No results. Try a shorter topic.'
+    pages.forEach(page => {
+      const url = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_'))
+      render({...page, url, query}, terms, signal)
+    })
   } catch {
     if (!signal.aborted) statusLine.textContent = 'Could not reach Wikipedia. Please search again.'
   }
