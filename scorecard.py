@@ -61,8 +61,8 @@ def benchmark():
     for _, sentence, value in API[:4]:
         audit(manual, sentence, "supported", sentence)
         audit(manual, sentence.replace(value.split()[0], "99"), "contradicted")
-    audit(plans, "The Free plan includes 15 seats.", "contradicted")
-    audit(plans, "Enterprise includes 2 TB of storage.", "contradicted")
+    audit("Plan | Seats\nFree | 3 seats\nPro | 15 seats", "The Free plan includes 15 seats.", "contradicted")
+    audit("Plan | Storage\nEnterprise | 5 TB of storage\nPro | 2 TB of storage", "Enterprise includes 2 TB of storage.", "contradicted")
     audit(security, "Guest access is enabled.", "contradicted")
     audit(security, SECURITY[0][1], "insufficient", "Encryption at rest uses AES-128.")
     audit(plans, PLANS[0][1], "supported", linked=PLANS[0][1])

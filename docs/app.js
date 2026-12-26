@@ -1,37 +1,18 @@
-const canvas = document.querySelector('canvas').getContext('2d')
-canvas.scale(3, 3)
-canvas.translate(95, 117)
-for (let i = -5; i <= 5; i++) {
-  canvas.save()
-  canvas.rotate(i * 0.133)
-  canvas.fillStyle = i === 5 ? '#ff542b' : '#fffdf6'
-  canvas.strokeStyle = '#292925'
-  canvas.lineWidth = 1.3
-  canvas.beginPath()
-  canvas.roundRect(-26, -100, 52, 98, 4)
-  canvas.fill()
-  canvas.stroke()
-  canvas.fillStyle = '#292925'
-  for (let line = 0; line < 7; line++) {
-    canvas.fillRect(-17, -89 + line * 6, line % 3 ? 34 : 22, 1.4)
-  }
-  canvas.restore()
-}
-
-const input = document.querySelector('input')
+const input = document.querySelector("#searchForm input")
 const statusLine = document.querySelector('#status')
 const results = document.querySelector('#results')
 let controller
 
 const apiOrigin = location.pathname === '/search/' ? location.origin : 'https://fasten-search.onrender.com'
 
-async function api(path, fields, signal) {
+async function api(path, fields, signal = new AbortController().signal) {
   const response = await fetch(apiOrigin + '/' + path, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({contract: 'agent-search/1', ...fields}),
-    signal: AbortSignal.any([signal, AbortSignal.timeout(20000)])
+    signal: AbortSignal.any([signal, AbortSignal.timeout(70000)])
   })
+  if (!response.ok) throw Error("Fasten unavailable")
   const data = await response.json()
   if (data.error) throw Error(data.error.message)
   return data
@@ -116,7 +97,7 @@ function render(page, terms, signal) {
         const paragraph = document.createElement('p')
         heading.textContent = passage.heading
         paragraph.textContent = passage.text
-        details.append(heading, paragraph)
+        details.append(heading, paragraph, transfer("extract", passage.text, page), transfer("verify", passage.text, page))
       }
       summary.after(details)
       summary.hidden = true
@@ -142,7 +123,7 @@ async function search(query) {
   statusLine.textContent = 'Searching Wikipedia…'
   try {
     try {
-      const data = await api('find', {query, role:null, freshness:null}, signal)
+      const data = await api('find', {query, role:role.value || null, freshness:age.value ? {max_age_days:Number(age.value)} : null}, signal)
       if (signal.aborted) return
       statusLine.textContent = data.results.length + ' results ranked by Fasten'
       data.results.forEach(item => render({...item, query, extract:item.why}, words(query), signal))
@@ -151,13 +132,14 @@ async function search(query) {
       if (signal.aborted) return
       statusLine.textContent = 'Fasten unavailable. Searching Wikipedia directly…'
     }
-    const pages = await wiki({generator:'search', gsrsearch:query, gsrlimit:10, prop:'extracts',
+    const pages = await wiki({generator:'search', gsrsearch:query, gsrlimit:10, prop:'extracts|info',
       exintro:1, explaintext:1, exchars:280, exlimit:10}, signal)
     if (signal.aborted) return
-    const terms = words(query)
+    const terms = words(query + " " + role.value)
     const score = page => 2 * matches(page.title, terms) + matches(page.extract || '', terms) + 1 / page.index
     pages.sort((a,b) => score(b) - score(a))
     statusLine.textContent = pages.length ? pages.length + ' results from Wikipedia directly' : 'No results. Try a shorter topic.'
+    if (age.value) statusLine.textContent += ' · Publication dates unknown'
     pages.forEach(page => {
       const url = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_'))
       render({...page, url, query}, terms, signal)
@@ -167,10 +149,178 @@ async function search(query) {
   }
 }
 
-document.querySelector('form').onsubmit = event => {
+document.querySelector("#searchForm").onsubmit = event => {
   event.preventDefault()
   search(input.value.trim())
 }
 document.querySelectorAll('#examples button').forEach(button => {
   button.onclick = () => search(button.textContent)
+})
+
+const byId = id => document.getElementById(id)
+const role = byId('role')
+const age = byId('age')
+const run = byId('run')
+const runtime = byId('runtime')
+byId('docs').href = apiOrigin + '/docs'
+
+function element(tag, value, className) {
+  const node = document.createElement(tag)
+  if (value != null) node.textContent = value
+  if (className) node.className = className
+  return node
+}
+
+function transfer(tool, text, page) {
+  const button = element('button', tool === 'extract' ? 'Extract snippet' : 'Verify citation')
+  button.onclick = () => {
+    const form = byId(tool + 'Form')
+    form.reset()
+    form.elements.text.value = text
+    if (tool === 'extract') form.elements.query.value = page.query
+    else form.elements.claim.value = ''
+    byId(tool === 'extract' ? 'snippet' : 'verdict').replaceChildren()
+    location.hash = tool
+    form.querySelector('input').focus()
+  }
+  return button
+}
+
+function metric(title, number) {
+  const box = element('div', null, 'metric')
+  const track = element('div', null, 'track')
+  const bar = element('div')
+  bar.style.width = number + '%'
+  track.append(bar)
+  box.append(element('strong', number + '%'), element('p',title), track)
+  return box
+}
+
+function suite(title, rows, headers, values, caption) {
+  const box = element('div', null, 'suite')
+  const head = element('div', null, 'suitehead')
+  const passed = rows.filter(row => row.passed).length
+  head.append(element('h2', title + '  ·  ' + passed + '/' + rows.length), element('span', caption))
+  const scroll = element('div', null, 'scroll')
+  const table = element('table')
+  const labels = table.createTHead().insertRow()
+  for (const label of [...headers, 'Result', 'ms']) labels.append(element('th', label))
+  const body = table.createTBody()
+  for (const item of rows) {
+    const row = body.insertRow()
+    const info = element('details')
+    info.append(element('summary', item.query || item.claim))
+    info.append(element('p', item.quote || item.evidence || 'No matching passage'))
+    if (item.linked_evidence) info.append(element('p', 'Linked source · ' + item.linked_evidence))
+    if (item.quote_exact === false) info.append(element('p', 'Submitted quotation differs from source.'))
+    row.insertCell().append(info)
+    for (const value of values(item)) {
+      const cell = row.insertCell()
+      cell.textContent = value
+      if (value.endsWith('%')) cell.className = 'saved'
+    }
+    row.insertCell().append(element('span', item.passed ? 'PASS' : 'FAIL', item.passed ? 'pass' : 'fail'))
+    row.insertCell().textContent = item.ms.toFixed(2)
+  }
+  scroll.append(table)
+  box.append(head, scroll)
+  return box
+}
+
+let started = false
+async function benchmark() {
+  started = true
+  run.disabled = true
+  runtime.textContent = 'Running 25 checks on Fasten…'
+  byId('metrics').replaceChildren()
+  byId('suites').replaceChildren()
+  try {
+    const data = await api('benchmark', {})
+    const count = n => n.toLocaleString('en-US')
+    byId('metrics').append(metric('Average token savings', data.reduction),
+      metric('Exact answer hit rate', data.hits), metric('Verdict accuracy', data.accuracy),
+      metric('Quote fidelity', data.fidelity))
+    byId('suites').append(
+      suite('Snippet extraction', data.lookups, ['Question','Expected','Input → output','Saved'],
+        r => [r.expected, count(r.input_tokens) + ' → ' + r.output_tokens, r.saved + '%'],
+        'API reference · ' + count(data.reference_tokens) + ' tokens'),
+      suite('Citation verification', data.checks, ['Claim','Expected','Verdict','Quote check'],
+        r => [r.expected,r.verdict,r.faithful ? 'Passed' : 'Failed'], 'Includes one-hop checks'))
+    runtime.textContent = 'Completed ' + new Date().toLocaleTimeString() + ' · ' + data.ms + ' ms'
+  } catch {
+    runtime.textContent = 'Benchmark unavailable. Run again to retry.'
+  } finally {
+    run.disabled = false
+  }
+}
+run.onclick = benchmark
+
+function navigate() {
+  const id = [...document.querySelectorAll('main section')].some(s => s.id === location.hash.slice(1))
+    ? location.hash.slice(1) : 'benchmark'
+  document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== id)
+  for (const a of document.querySelectorAll('nav a')) {
+    if (a.hash === '#' + id) {
+      a.setAttribute('aria-current', 'page')
+      a.parentElement.scrollLeft = a.offsetLeft - 80
+    } else a.removeAttribute('aria-current')
+  }
+  if (id === 'benchmark' && !started) benchmark()
+  window.scrollTo(0,0)
+}
+window.addEventListener('hashchange', navigate)
+navigate()
+
+async function checkHealth() {
+  const health = byId('health')
+  try {
+    const response = await fetch(apiOrigin + '/health', {signal:AbortSignal.timeout(65000)})
+    if ((await response.json()).contract !== 'agent-search/1') throw Error()
+    health.textContent = 'API online'
+    health.className = 'online'
+  } catch {
+    health.textContent = 'API unavailable'
+    health.className = ''
+  }
+}
+checkHealth()
+setInterval(checkHealth, 120000)
+
+function toolForm(name, outputId, display) {
+  const form = byId(name + 'Form')
+  const output = byId(outputId)
+  let current
+  form.oninput = () => {
+    current?.abort()
+    output.replaceChildren()
+  }
+  form.onsubmit = async event => {
+    event.preventDefault()
+    current?.abort()
+    current = new AbortController()
+    const signal = current.signal
+    const fields = Object.fromEntries(new FormData(form))
+    output.textContent = 'Reading evidence…'
+    try {
+      const data = await api(name, fields, signal)
+      if (signal.aborted) return
+      const panel = element('div', null, 'panel')
+      display(panel, data)
+      output.replaceChildren(panel)
+      output.scrollIntoView({block:'nearest'})
+    } catch {
+      if (!signal.aborted) output.textContent = 'Could not process the text. Check the inputs and try again.'
+    }
+  }
+}
+toolForm('extract', 'snippet', (panel, data) => {
+  panel.append(element('h2', data.quote ? 'Source excerpt' : 'No matching passage'))
+  if (data.quote) panel.append(element('p', data.quote),
+    element('small', data.input_tokens + ' → ' + data.output_tokens + ' tokens · ' + data.saved + '% saved · character ' + (data.offset + 1)))
+})
+toolForm('verify', 'verdict', (panel, data) => {
+  panel.append(element('h2', data.verdict === 'insufficient' ? 'Insufficient evidence' : data.verdict.toUpperCase()))
+  panel.append(element('p', data.evidence || 'No matching passage'))
+  if (data.quote_exact !== null) panel.append(element('small', data.quote_exact ? 'Exact quotation' : 'Quotation missing or changed'))
+  if (data.linked_verdict) panel.append(element('h3', 'Linked source · ' + data.linked_verdict), element('p', data.linked_evidence))
 })

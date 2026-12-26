@@ -47,6 +47,8 @@ def best(text, query):
     best_score = 0
     selected = ""
     for sentence in sentences(text):
+        if query.strip().casefold().rstrip(".") == sentence.casefold().rstrip("."):
+            return sentence
         words = features(sentence)
         matched = len(words & wanted)
         if wanted and not matched:
@@ -72,12 +74,12 @@ def values(text):
 
 
 def verdict(claim, sentence):
-    if not sentence:
+    if not claim.strip() or not sentence:
         return "insufficient"
     if claim.strip().casefold().rstrip(".") == sentence.casefold().rstrip("."):
         return "supported"
     wanted, found = features(claim), features(sentence)
-    if not wanted or not wanted <= found:
+    if not wanted or ("|" not in sentence and not wanted <= found):
         return "insufficient"
     # Avoid treating an overlap in vocabulary as proof of the relationship.
     def skeleton(text):
@@ -85,7 +87,17 @@ def verdict(claim, sentence):
         return re.findall(r"[\w#%]+", text)
 
     if skeleton(claim) != skeleton(sentence):
-        return "insufficient"
+        # A two-column table can associate a row label with one exact quantity.
+        cells = [cell.strip() for cell in sentence.strip("|").split("|")]
+        if len(cells) != 2 or not values(cells[1]) or len(values(claim)) != 1:
+            return "insufficient"
+        row, value = cells
+        if not features(row) <= wanted or not features(value) <= wanted:
+            return "insufficient"
+        if wanted - features(row) - features(value) - {"include", "plan", "allow", "offer", "provide"}:
+            return "insufficient"
+        same = values(claim) == values(value)
+        return "supported" if same != bool(NEGATION.search(claim)) else "contradicted"
     if bool(NEGATION.search(claim)) != bool(NEGATION.search(sentence)):
         return "contradicted"
     if values(claim) != values(sentence):
@@ -93,14 +105,13 @@ def verdict(claim, sentence):
     return "supported"
 
 
-def verify(text, claim, quotation="", linked_text=""):
-    quote = quotation.strip()
+def verify(text, claim, quote="", linked_text=""):
     literal = not quote or quote in text
     primary = best(text, claim)
     outcome = verdict(claim, primary)
     linked = best(linked_text, claim) if linked_text else ""
     linked_verdict = verdict(claim, linked) if linked_text else None
-    if quote and (not literal or verdict(claim, quote) == "insufficient"):
+    if quote and (not literal or verdict(claim, quote) != outcome):
         outcome = "insufficient"
     if linked_verdict == "contradicted" and outcome == "supported":
         outcome = "contradicted"

@@ -42,10 +42,18 @@ MODE=check QUERY="Python programming language" \
 
 Expected output includes `Engine smoke check passed.` See the live [benchmark guide](https://hack.produck.dev/flame/benchmark/) for practice and final runs. Use your team's real details for those runs. The practice leaderboard displays the participant, team, and engine names.
 
-## Fasten browser demo
+## Evidence tools
 
-[Search with Fasten](https://shaanali821.github.io/fasten/). The static site in docs/ uses Wikipedia's API and ranks pages and passages by word overlap, title matches and result order. Use the Python server above for the full benchmark API and BM25 ranking.
+[GitHub Pages](https://shaanali821.github.io/fasten/) calls the [Render API](https://fasten-search.onrender.com/docs). The same interface runs at /search/ locally. Combined search can use Wikipedia directly if the server is unavailable. Public mode permits Wikipedia articles and a small catalog of product documentation. Local benchmark mode also accepts organizer-provided sources. The date filter excludes known older publication dates and retains undated sources.
 
-## Backend search interface
+- POST /extract takes text and query. It returns a literal passage, character offset and cl100k_base counts.
+- POST /verify takes text, claim, optional quote and optional linked_text. Paste the cited document into linked_text for a one-hop audit. It checks literal quotations, matching sentence structures, quantities, simple rows and negation. It cannot establish real-world truth or reliably judge arbitrary paraphrases.
+- POST /benchmark runs 10 retrieval and 15 citation cases using synthetic fixtures. Average reduction is the unweighted mean across queries. Quote fidelity checks that returned evidence occurs in its respective source and that submitted quotes are correctly accepted or rejected. Timings measure server computation. The organizer's scored benchmark is separate.
 
-With the Python service running, visit `/search/` on that server to run discovery, inspection and passage retrieval through FastAPI. The standalone GitHub Pages version uses Wikipedia directly. Run `python -m unittest` in the activated virtual environment to check ranking, extraction and URL validation offline.
+Pasted documents go to the API for processing. Run locally for sensitive text.
+
+## Local MCP
+
+Install the optional SDK with `python -m pip install "mcp>=1.12,<2"` after installing requirements. Configure a stdio client to run the virtual environment's Python with the absolute path to mcp_server.py. It exposes search_sources, inspect_page, read_passage, extract_snippet and verify.
+
+Run `python -m unittest` to test extraction, citation checks, ranking and source validation.
