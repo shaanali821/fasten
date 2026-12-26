@@ -139,6 +139,8 @@ def rank(candidates, query, role=None, max_age_days=None):
     average_length = max(1, sum(sum(frequency.values()) for frequency in frequencies) / len(documents))
     query_terms = set(terms(query))
     role_terms = set(terms(role or ""))
+    for word in role_terms.copy():
+        role_terms.update(terms(ROLE_CONTEXT.get(word, "")))
     cutoff = date.today() - timedelta(days=min(max_age_days, 36500)) if max_age_days else None
     scored = []
     for position, (doc, frequency) in enumerate(zip(documents, frequencies)):
@@ -152,8 +154,10 @@ def rank(candidates, query, role=None, max_age_days=None):
         )
         date_score = 0
         if cutoff and doc.date:
-            date_score = 0.7 if date.fromisoformat(doc.date) >= cutoff else -1.0
-        score = (lexical + 0.85 * len(title_matches) + 0.25 * len(role_terms & frequency.keys())
+            if date.fromisoformat(doc.date) < cutoff:
+                continue
+            date_score = 0.7
+        score = (lexical + 0.85 * len(title_matches) + 1.4 * len(role_terms & frequency.keys())
                  + doc.trust + date_score + 1 / (position + 1))
         why = f"Matches {', '.join(sorted(matched))}." if matched else "Returned by the search source."
         scored.append((score, {
@@ -162,3 +166,30 @@ def rank(candidates, query, role=None, max_age_days=None):
         }))
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [result for _, result in scored[:10]]
+
+
+ROLE_CONTEXT = {
+    "sales": "pricing price plans billing customer subscription fees costs",
+    "finance": "price pricing plan cost limits charges billing fees",
+    "engineering": "API docs developer requests rate limits SDK authentication",
+    "security": "security compliance incident audit encryption authentication vulnerabilities",
+}
+
+# Public sources with stable canonical documentation URLs.
+REFERENCES = [
+    ("Slack pricing and plans", "https://slack.com/pricing"),
+    ("Slack security and compliance", "https://slack.com/trust/security"),
+    ("Slack Web API rate limits", "https://docs.slack.dev/apis/web-api/rate-limits/"),
+    ("Cloudflare Workers pricing", "https://developers.cloudflare.com/workers/platform/pricing/"),
+    ("Cloudflare Workers platform limits", "https://developers.cloudflare.com/workers/platform/limits/"),
+    ("Cloudflare Workers security", "https://developers.cloudflare.com/workers/reference/security-model/"),
+    ("Python standard library", "https://docs.python.org/3/library/"),
+    ("Python tutorial", "https://docs.python.org/3/tutorial/"),
+    ("GitHub REST API rate limits", "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api"),
+]
+
+
+def references(query):
+    words = set(terms(query))
+    return [Candidate(url, title, trust=0.94) for title, url in REFERENCES
+            if title.lower().split()[0] in words]

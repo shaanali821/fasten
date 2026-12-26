@@ -13,10 +13,14 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from passages import get_page, order_passages
-from search import public_search, rank, site_search
+from search import REFERENCES, public_search, rank, references, site_search
+from evidence import extract_snippet, verify
+from scorecard import benchmark
+from urllib.parse import urlsplit
+from pydantic import field_validator
 from web import FetchError
 
-app = FastAPI(title="Produck Agent Search", version="0.2.0")
+app = FastAPI(title="Produck Agent Search", version="1.0.0")
 PUBLIC = os.getenv("FASTEN_PUBLIC") == "1"
 if PUBLIC:
     app.add_middleware(
@@ -51,11 +55,16 @@ class FindRequest(RequestBody):
 class PageRequest(RequestBody):
     # The public demo reads only Wikipedia articles. Local benchmark URLs
     # continue to use the full retrieval engine.
-    url: str = Field(
-        min_length=1,
-        max_length=4000,
-        pattern=r"^https://en[.]wikipedia[.]org/wiki/[^?#\\]+$" if PUBLIC else None,
-    )
+    url: str = Field(min_length=1, max_length=4000)
+
+    @field_validator("url")
+    @classmethod
+    def validate_source(cls, value):
+        if PUBLIC and value not in {url for _, url in REFERENCES}:
+            parsed = urlsplit(value)
+            if parsed.scheme != "https" or parsed.netloc != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
+                raise ValueError("Unsupported public source")
+        return value
 
 
 class InspectRequest(PageRequest):
@@ -102,8 +111,12 @@ def find(body: FindRequest):
         except (FetchError, ValueError):
             pass
     if not candidates:
+        candidates = references(body.query)
         try:
-            candidates = public_search(body.query, max_age)
+            candidates.extend(public_search(body.query, max_age))
+        except FetchError:
+            if not candidates:
+                raise
         except (ValueError, KeyError) as error:
             raise FetchError("internal", "Search provider returned unreadable results.") from error
     return {"results": rank(candidates, body.query, body.role, max_age)}
@@ -143,6 +156,35 @@ def open_passage(body: OpenRequest):
             return {"slice_id": passage.slice_id, "kind": passage.kind, "content": passage.content,
                     "date": published, "warnings": []}
     raise FetchError("not_found", "No passage with that ID exists at this URL.")
+
+
+class Document(BaseModel):
+    text: str = Field(min_length=1, max_length=500000)
+
+
+class Snippet(Document):
+    query: str = Field(min_length=1, max_length=1500)
+
+
+class Citation(Document):
+    claim: str = Field(min_length=1, max_length=1500)
+    quote: str = Field(default="", max_length=3000)
+    linked_text: str = Field(default="", max_length=500000)
+
+
+@app.post("/extract")
+def extract(body: Snippet):
+    return extract_snippet(body.text, body.query)
+
+
+@app.post("/verify")
+def audit(body: Citation):
+    return verify(body.text, body.claim, body.quote, body.linked_text)
+
+
+@app.post("/benchmark")
+def run_benchmark():
+    return benchmark()
 
 
 if __name__ == "__main__":
