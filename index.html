@@ -1,56 +1,73 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Fasten — Wikipedia search</title>
-<style>
-*{box-sizing:border-box}
-body{margin:0;background:#faf9f5;color:#20201e;font:16px Arial,sans-serif}
-header,footer{display:flex;justify-content:space-between;align-items:center;margin:0 5%;padding:24px 0}
-header{border-bottom:1px solid #deded5}
-a{color:inherit;text-decoration:none}
-a:hover{text-decoration:underline}
-.brand{display:flex;align-items:center;gap:10px;font-size:26px;font-weight:750;letter-spacing:-1.3px}
-.mark{background:repeating-linear-gradient(90deg,#fa5028 0 7px,transparent 7px 10px);transform:skew(-22deg);width:27px;height:23px}
-header a:last-child{font-size:14px}
-main{width:min(740px,90%);margin:auto;min-height:calc(100svh - 160px);padding:clamp(52px,10vh,130px) 0}
-.intro{text-align:center}
-canvas{width:190px;height:130px}
-h1{font:normal clamp(48px,7vw,82px)/1.02 Georgia,serif;letter-spacing:-.065em;margin:20px 0 16px}
-em{color:#dc401e}
-p{line-height:1.55;color:#63635c;margin:0}
-form{display:flex;align-items:center;background:white;padding:8px;border-radius:16px;box-shadow:0 8px 30px #3527070c,0 2px 3px #3327070a;border:1px solid #cecdc5;margin:36px 0 22px}
-form:focus-within{border-color:#da4a24}
-input,button{font:inherit;color:inherit}
-input{width:100%;min-width:0;padding:12px;border:0;background:none;font-size:18px;outline:none}
-button{cursor:pointer;border:0;background:none}
-form button{padding:15px 22px;background:#e8441c;color:white;border-radius:10px;font-weight:600}
-form button:hover{background:#bb3211}
-#examples{display:flex;flex-wrap:wrap;gap:10px;justify-content:center}
-#examples button{border:1px solid #deddd6;border-radius:32px;padding:9px 14px;font-size:14px}
-#examples button:hover{background:#efede5}
-footer{font:12px monospace;color:#66665f;border-top:1px solid #deded5}
-.active .intro,.active #examples{display:none}
-.active main{padding-top:12px}
-#status{font-size:14px;color:#686860}
-article{padding:26px 0;border-bottom:1px solid #deded5}
-h2{margin:0 0 12px;font:normal 29px Georgia,serif;letter-spacing:-.03em}
-article button,article a{font-size:14px;color:#b83313;padding:14px 0 0;margin-right:20px}
-article p{white-space:pre-line}
-@media(max-width:540px){input{font-size:16px;padding:6px}form button{padding:13px 14px}footer{font-size:10px}main{padding-top:48px}}
-</style>
-<header><a class="brand" href="./"><span class="mark"></span>Fasten</a><a href="https://github.com/shaanali821/fasten">GitHub ↗</a></header>
-<main>
-<div class="intro">
-<canvas width="570" height="390" aria-hidden="true"></canvas>
-<h1>Find the <em>passage.</em></h1>
-<p>Search Wikipedia and explore the most relevant sections.</p>
+<meta name="theme-color" content="#0d0e10">
+<title>Fasten · Evidence search</title>
+<link rel="stylesheet" href="style.css?v=3">
+<script defer src="app.js?v=3"></script>
+</head>
+<body>
+<header><div class="bar">
+<a class="brand" href="#benchmark"><i></i>Fasten</a>
+<span class="subtitle">Search &amp; evidence tools</span>
+<span id="health">Checking API…</span>
 </div>
-<form><input type="search" aria-label="Search Wikipedia" placeholder="Search any topic…" required maxlength="240"><button>Search</button></form>
-<div id="examples"><button>Solar eclipse</button><button>Machine learning</button><button>Indus Valley</button></div>
-<div id="status" role="status"></div>
-<section id="results"></section>
+<nav aria-label="Tools">
+<a href="#extract">Snippet extractor</a><a href="#verify">Citation verifier</a><a href="#combined">Combined search</a><a href="#benchmark">Live benchmark</a><a href="#api">MCP &amp; API</a>
+</nav></header>
+<main>
+<section id="benchmark">
+<div class="title"><div><h1>Benchmark scorecard</h1>
+<p>10 factual lookups and 15 citation checks on built-in test documents.</p></div>
+<button id="run" class="primary">▶︎ &nbsp; Run benchmark</button></div>
+<div class="meta"><span id="runtime" role="status">Starting benchmark…</span><span>cl100k_base</span></div>
+<div id="metrics"></div>
+<div id="suites"></div>
+<small>Fasten’s internal acceptance tests use synthetic data. <a href="https://hack.produck.dev/flame/benchmark/">Official Produck benchmark ↗</a></small>
+</section>
+<section id="extract" hidden>
+<h1>Snippet extractor</h1><p>Find the most relevant sentence or row and measure the tokens saved.</p>
+<form id="extractForm" class="panel">
+<label>Question<input name="query" required maxlength="1500" value="When do OAuth access tokens expire?"></label>
+<label>Source document<textarea name="text" rows="9" maxlength="500000" required>Access tokens authorize requests to the service.
+OAuth access tokens expire after 15 minutes.
+Refresh tokens can be revoked from the account dashboard.
+The webhook delivery timeout is 5 seconds.</textarea></label>
+<button class="primary">Extract snippet</button></form><div id="snippet" aria-live="polite"></div>
+</section>
+<section id="verify" hidden>
+<h1>Citation verifier</h1><p>Compare a factual claim with source text. Use the original wording for the most reliable number and negation checks.</p>
+<form id="verifyForm" class="panel">
+<label>Claim<input name="claim" required maxlength="1500" value="The Free plan includes 15 seats."></label>
+<label>Source document<textarea name="text" rows="4" required maxlength="500000">The Free plan includes 3 seats.
+The Pro plan includes 15 seats.</textarea></label>
+<label>Exact quotation (optional)<input name="quote" maxlength="3000" placeholder="Paste the words attributed to the source"></label>
+<label>Linked source text (optional, one hop)<textarea name="linked_text" rows="3" maxlength="500000" placeholder="Paste the original reference cited by the first document"></textarea></label>
+<button class="primary">Verify citation</button></form><div id="verdict" aria-live="polite"></div>
+</section>
+<section id="combined" hidden>
+<h1>Combined search</h1><p>Rank sources, inspect passages and send evidence to either tool.</p>
+<form class="filters" id="searchForm">
+<input type="search" required maxlength="240" placeholder="Search a topic" aria-label="Query">
+<select id="role" aria-label="Role"><option value="">All roles</option><option>Sales</option><option>Security</option><option>Engineering</option><option>Finance</option></select>
+<select id="age" aria-label="Publication age"><option value="">Any date</option><option value="7">Past week</option><option value="30">Past month</option><option value="365">Past year</option></select>
+<button class="primary">Search</button></form>
+<div id="examples"><button>Slack</button><button>Cloudflare Workers</button><button>Machine learning</button><button>Solar eclipse</button></div>
+<div id="status" role="status"></div><div id="results"></div>
+</section>
+<section id="api" hidden>
+<h1>MCP &amp; API</h1><p>Connect a local agent or try the hosted HTTP endpoints.</p>
+<div class="panel"><h2>HTTP API</h2><p>POST JSON to the following endpoints.</p>
+<pre>/find      /inspect      /open
+/extract   /verify       /benchmark</pre>
+<a id="docs" target="_blank" rel="noopener">Open interactive API docs ↗</a></div>
+<div class="panel"><h2>Local MCP server</h2><p>From the repository, install the dependencies and start the stdio server.</p>
+<pre>python -m pip install -r requirements.txt "mcp&gt;=1.12,&lt;2"
+python mcp_server.py</pre>
+<p>Use the absolute paths to your Python interpreter and mcp_server.py in your MCP client.</p></div>
+</section>
 </main>
-<footer><span>FASTEN / SEARCH</span><a href="https://en.wikipedia.org/wiki/Wikipedia:Copyrights">Wikipedia · CC BY-SA ↗</a></footer>
-<script src="app.js?v=2"></script>
-</html>
+<footer><a href="https://github.com/shaanali821/fasten">GitHub ↗</a><a href="https://en.wikipedia.org/wiki/Wikipedia:Copyrights">Wikipedia · CC BY-SA ↗</a></footer>
+</body></html>
