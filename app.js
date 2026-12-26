@@ -67,7 +67,7 @@ function render(page, terms, signal) {
   const intro = page.extract || 'Open the source to read this entry.'
   summary.textContent = intro
   source.href = page.url || 'https://en.wikipedia.org/?curid=' + page.pageid
-  source.textContent = page.url ? new URL(page.url).hostname + ' ↗' : 'Wikipedia ↗'
+  source.textContent = page.url ? new URL(page.url).hostname + ' →' : 'Wikipedia →'
   source.target = '_blank'
   source.rel = 'noopener'
   expand.textContent = 'Inspect passages'
@@ -87,6 +87,7 @@ function render(page, terms, signal) {
         passages = await inspectResult(page, signal)
       } catch (error) {
         if (signal.aborted) return
+        if (new URL(page.url).hostname !== 'en.wikipedia.org') throw error
         passages = await wikiPassages(page, terms, signal)
         statusLine.textContent = 'Showing passages directly from Wikipedia while Fasten is unavailable.'
       }
@@ -120,13 +121,14 @@ async function search(query) {
   input.value = query
   document.body.classList.add('active')
   results.replaceChildren()
-  statusLine.textContent = 'Searching Wikipedia…'
+  statusLine.textContent = 'Searching sources…'
   try {
     try {
       const data = await api('find', {query, role:role.value || null, freshness:age.value ? {max_age_days:Number(age.value)} : null}, signal)
       if (signal.aborted) return
       statusLine.textContent = data.results.length + ' results ranked by Fasten'
       data.results.forEach(item => render({...item, query, extract:item.why}, words(query), signal))
+      if (!data.results.length) statusLine.textContent = 'No matches. Try a shorter query or another date range.'
       return
     } catch (error) {
       if (signal.aborted) return
@@ -257,7 +259,7 @@ run.onclick = benchmark
 
 function navigate() {
   const id = [...document.querySelectorAll('main section')].some(s => s.id === location.hash.slice(1))
-    ? location.hash.slice(1) : 'benchmark'
+    ? location.hash.slice(1) : 'combined'
   document.querySelectorAll('main section').forEach(s => s.hidden = s.id !== id)
   for (const a of document.querySelectorAll('nav a')) {
     if (a.hash === '#' + id) {
@@ -324,3 +326,55 @@ toolForm('verify', 'verdict', (panel, data) => {
   if (data.quote_exact !== null) panel.append(element('small', data.quote_exact ? 'Exact quotation' : 'Quotation missing or changed'))
   if (data.linked_verdict) panel.append(element('h3', 'Linked source · ' + data.linked_verdict), element('p', data.linked_evidence))
 })
+
+function resetSearch() {
+  controller?.abort()
+  document.body.classList.remove('active')
+  byId('searchForm').reset()
+  results.replaceChildren()
+  statusLine.textContent = ''
+  window.scrollTo(0, 0)
+}
+document.querySelector('.brand').onclick = resetSearch
+input.addEventListener('input', () => {
+  if (!input.value) resetSearch()
+})
+for (const filter of [role, age]) {
+  filter.onchange = () => {
+    if (input.value.trim()) search(input.value.trim())
+  }
+}
+
+function drawWaves() {
+  const canvas = byId('waves')
+  const width = canvas.clientWidth
+  const height = canvas.clientHeight
+  if (!width || !height) return
+  const scale = Math.min(2, devicePixelRatio)
+  canvas.width = width * scale
+  canvas.height = height * scale
+  const ctx = canvas.getContext('2d')
+  ctx.scale(scale, scale)
+  for (const side of [0, 1]) {
+    ctx.save()
+    ctx.translate(side * width, 0)
+    ctx.scale(side ? -1 : 1, 1)
+    const reach = width * 0.36
+    const fade = ctx.createLinearGradient(0,0,reach,0)
+    fade.addColorStop(0,'#ff7028bb')
+    fade.addColorStop(0.6,'#ff6e245c')
+    fade.addColorStop(1,'#ff862100')
+    ctx.strokeStyle = fade
+    ctx.lineWidth = 0.8
+    for (let i = 0; i < 43; i++) {
+      const offset = (i / 42 - 0.5) * height
+      ctx.beginPath()
+      ctx.moveTo(0, height * 0.48 + offset * 0.66)
+      ctx.bezierCurveTo(reach * 0.36, height * 0.02 + offset,
+        reach * 0.42, height * 0.96 - offset, reach, height * 0.54 + offset * 0.65)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+}
+new ResizeObserver(drawWaves).observe(byId('waves'))

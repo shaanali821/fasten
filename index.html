@@ -5,27 +5,27 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0e10">
 <title>Fasten · Evidence search</title>
-<link rel="stylesheet" href="style.css?v=3">
-<script defer src="app.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=4">
+<script defer src="app.js?v=4"></script>
 </head>
 <body>
 <header><div class="bar">
-<a class="brand" href="#benchmark"><i></i>Fasten</a>
+<a class="brand" href="#combined"><i></i>Fasten</a>
 <span class="subtitle">Search &amp; evidence tools</span>
 <span id="health">Checking API…</span>
 </div>
-<nav aria-label="Tools">
-<a href="#extract">Snippet extractor</a><a href="#verify">Citation verifier</a><a href="#combined">Combined search</a><a href="#benchmark">Live benchmark</a><a href="#api">MCP &amp; API</a>
+<nav aria-label="Tools"><a href="#combined">Search</a>
+<a href="#extract">Snippet extractor</a><a href="#verify">Citation verifier</a><a href="#benchmark">Live benchmark</a><a href="#api">MCP &amp; API</a>
 </nav></header>
 <main>
-<section id="benchmark">
+<section id="benchmark" hidden>
 <div class="title"><div><h1>Benchmark scorecard</h1>
 <p>10 factual lookups and 15 citation checks on built-in test documents.</p></div>
 <button id="run" class="primary">▶︎ &nbsp; Run benchmark</button></div>
 <div class="meta"><span id="runtime" role="status">Starting benchmark…</span><span>cl100k_base</span></div>
 <div id="metrics"></div>
 <div id="suites"></div>
-<small>Fasten’s internal acceptance tests use synthetic data. <a href="https://hack.produck.dev/flame/benchmark/">Official Produck benchmark ↗</a></small>
+<small>Fasten’s internal acceptance tests use synthetic data. <a href="https://hack.produck.dev/flame/benchmark/">Official Produck benchmark →</a></small>
 </section>
 <section id="extract" hidden>
 <h1>Snippet extractor</h1><p>Find the most relevant sentence or row and measure the tokens saved.</p>
@@ -47,14 +47,22 @@ The Pro plan includes 15 seats.</textarea></label>
 <label>Linked source text (optional, one hop)<textarea name="linked_text" rows="3" maxlength="500000" placeholder="Paste the original reference cited by the first document"></textarea></label>
 <button class="primary">Verify citation</button></form><div id="verdict" aria-live="polite"></div>
 </section>
-<section id="combined" hidden>
-<h1>Combined search</h1><p>Rank sources, inspect passages and send evidence to either tool.</p>
+<section id="combined">
+<div class="hero">
+<canvas id="waves" aria-hidden="true"></canvas>
+<h1>Find the <em>evidence.</em></h1>
+<p>Search sources, read the relevant passages and check a claim.</p>
+</div>
 <form class="filters" id="searchForm">
-<input type="search" required maxlength="240" placeholder="Search a topic" aria-label="Query">
+<input type="search" required maxlength="240" placeholder="Search a topic or question…" aria-label="Query">
 <select id="role" aria-label="Role"><option value="">All roles</option><option>Sales</option><option>Security</option><option>Engineering</option><option>Finance</option></select>
 <select id="age" aria-label="Publication age"><option value="">Any date</option><option value="7">Past week</option><option value="30">Past month</option><option value="365">Past year</option></select>
 <button class="primary">Search</button></form>
 <div id="examples"><button>Slack</button><button>Cloudflare Workers</button><button>Machine learning</button><button>Solar eclipse</button></div>
+<div class="shortcuts">
+<a href="#extract"><b aria-hidden="true">“</b><div><h2>Extract a snippet</h2><p>Paste a document and find the lines that answer your question.</p></div><span>→</span></a>
+<a href="#verify"><b aria-hidden="true">✓</b><div><h2>Verify a citation</h2><p>Check a claim or an exact quote against the original text.</p></div><span>→</span></a>
+</div>
 <div id="status" role="status"></div><div id="results"></div>
 </section>
 <section id="api" hidden>
@@ -62,12 +70,12 @@ The Pro plan includes 15 seats.</textarea></label>
 <div class="panel"><h2>HTTP API</h2><p>POST JSON to the following endpoints.</p>
 <pre>/find      /inspect      /open
 /extract   /verify       /benchmark</pre>
-<a id="docs" target="_blank" rel="noopener">Open interactive API docs ↗</a></div>
+<a id="docs" target="_blank" rel="noopener">Open interactive API docs →</a></div>
 <div class="panel"><h2>Local MCP server</h2><p>From the repository, install the dependencies and start the stdio server.</p>
 <pre>python -m pip install -r requirements.txt "mcp&gt;=1.12,&lt;2"
 python mcp_server.py</pre>
 <p>Use the absolute paths to your Python interpreter and mcp_server.py in your MCP client.</p></div>
 </section>
 </main>
-<footer><a href="https://github.com/shaanali821/fasten">GitHub ↗</a><a href="https://en.wikipedia.org/wiki/Wikipedia:Copyrights">Wikipedia · CC BY-SA ↗</a></footer>
+<footer><a href="https://github.com/shaanali821/fasten">GitHub →</a><a href="https://en.wikipedia.org/wiki/Wikipedia:Copyrights">Wikipedia · CC BY-SA →</a></footer>
 </body></html>
