@@ -74,7 +74,7 @@ def fetch(url, *, headers=None, max_bytes=5_000_000):
             if not allowed:
                 raise FetchError("blocked", "The hostname has no public address.")
             request_headers = {
-                "User-Agent": "FlameAgentSearch/0.1 (hackathon search engine)",
+                "User-Agent": "FastenSearch/1.0 (https://github.com/shaanali821/fasten; search for agents)",
                 "Accept-Encoding": "identity",
                 **(headers or {}),
             }

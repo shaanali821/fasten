@@ -16,7 +16,7 @@ from passages import get_page, order_passages
 from search import public_search, rank, site_search
 from web import FetchError
 
-app = FastAPI(title="Produck Agent Search", version="0.1.0")
+app = FastAPI(title="Produck Agent Search", version="0.2.0")
 PUBLIC = os.getenv("FASTEN_PUBLIC") == "1"
 if PUBLIC:
     app.add_middleware(

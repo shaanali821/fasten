@@ -108,12 +108,16 @@ def cached_search(query, max_age_days, cache_window):
                 ]
         except (FetchError, ValueError, KeyError):
             pass
-    _, _, body = fetch("https://en.wikipedia.org/w/rest.php/v1/search/page?" +
-                       urlencode({"q": query[:300], "limit": 15}))
+    params = {
+        "action": "query", "list": "search", "srsearch": query[:300],
+        "srlimit": 15, "srprop": "snippet", "format": "json",
+    }
+    _, _, body = fetch("https://en.wikipedia.org/w/api.php?" + urlencode(params))
     return [
-        Candidate("https://en.wikipedia.org/wiki/" + quote(row["key"]), row["title"],
-                  BeautifulSoup(row.get("excerpt") or "", "html.parser").get_text(), trust=0.70)
-        for row in json.loads(body)["pages"]
+        Candidate("https://en.wikipedia.org/wiki/" + quote(row["title"].replace(" ", "_")),
+                  row["title"], BeautifulSoup(row.get("snippet") or "", "html.parser").get_text(),
+                  trust=0.70)
+        for row in json.loads(body)["query"]["search"]
     ]
 
 
