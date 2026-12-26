@@ -1,13 +1,15 @@
 import argparse
 import json
+import os
 from pathlib import Path
-from fastapi.staticfiles import StaticFiles
 from typing import Literal
 
 import uvicorn
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from passages import get_page, order_passages
@@ -15,6 +17,15 @@ from search import public_search, rank, site_search
 from web import FetchError
 
 app = FastAPI(title="Produck Agent Search", version="0.1.0")
+PUBLIC = os.getenv("FASTEN_PUBLIC") == "1"
+if PUBLIC:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["https://shaanali821.github.io"],
+        allow_methods=["POST", "GET"],
+        allow_headers=["Content-Type"],
+    )
+
 app.mount("/search", StaticFiles(directory=Path(__file__).parent / "docs", html=True), name="search")
 
 
@@ -38,7 +49,13 @@ class FindRequest(RequestBody):
 
 
 class PageRequest(RequestBody):
-    url: str = Field(min_length=1, max_length=4000)
+    # The public demo reads only Wikipedia articles. Local benchmark URLs
+    # continue to use the full retrieval engine.
+    url: str = Field(
+        min_length=1,
+        max_length=4000,
+        pattern=r"^https://en[.]wikipedia[.]org/wiki/[^?#\\]+$" if PUBLIC else None,
+    )
 
 
 class InspectRequest(PageRequest):
@@ -61,6 +78,13 @@ async def fetch_error(request: Request, error: FetchError):
 
 @app.get("/")
 def home():
+    if PUBLIC:
+        return RedirectResponse("/search/")
+    return health()
+
+
+@app.get("/health")
+def health():
     return {"contract": "agent-search/1", "docs": "/docs", "search": "/search/"}
 
 
@@ -70,6 +94,8 @@ def find(body: FindRequest):
         raise FetchError("unsupported", "Enter a search query.")
     max_age = body.freshness.max_age_days if body.freshness else None
     candidates = []
+    if body.source and PUBLIC:
+        raise FetchError("unsupported", "Custom search sources are available in local mode.")
     if body.source:
         try:
             candidates = list(site_search(body.source.search_url, body.query))
