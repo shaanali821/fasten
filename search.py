@@ -51,7 +51,7 @@ def trust_score(url):
     return 0.55
 
 
-def site_search(search_url, query):
+def site_search(search_url, query, cookie=""):
     if "{query}" in search_url or "{q}" in search_url:
         url = search_url.replace("{query}", quote_plus(query)).replace("{q}", quote_plus(query))
     else:
@@ -60,7 +60,7 @@ def site_search(search_url, query):
         key = next((key for key in ("q", "query", "search") if key in params), "q")
         params[key] = query
         url = parsed._replace(query=urlencode(params), fragment="").geturl()
-    final_url, media, body = fetch(url)
+    final_url, media, body = fetch(url, headers={"Cookie": cookie}) if cookie else fetch(url)
     if media.endswith("json") or body.lstrip().startswith((b"{", b"[")):
         payload = json.loads(body)
         rows = payload if isinstance(payload, list) else payload.get("results", payload.get("items", []))
