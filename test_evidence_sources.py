@@ -99,3 +99,17 @@ class RetrievedEvidence(TestCase):
             for host in ["one", "one", "two"]:
                 related_search(f"https://{host}.example/q", "street kitchens")
             self.assertEqual(source.call_count, 2)
+
+    def test_normalize_units(self):
+        from focus import numeric_fields
+
+        self.assertIn("3000000", numeric_fields("Free tier includes 3 million requests per month")[0])
+        self.assertIn("64 | 8192", numeric_fields("between 64 MB and 8,192 MB")[0])
+        self.assertEqual(numeric_fields("Free tier includes 5 million reads per year"), [])
+
+    def test_birth_record(self):
+        from focus import birth_record
+
+        original = "Test Name Nobel Prize in Medicine 1970\nBorn: 10 January 1908, London"
+        self.assertIn("Test Name was born in 1908", birth_record(original))
+        self.assertEqual(birth_record("No date"), "No date")

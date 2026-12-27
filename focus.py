@@ -141,6 +141,34 @@ def legal(passages, query):
     return excerpt("Opinion · relevant passages", parts)
 
 
+def numeric_fields(text):
+    """Read units next to quantities, keeping source text separately for quotation."""
+    fields = []
+    memory = re.search(r"(?:between|allocation \|)\s*([\d,]+) MB (?:to|and) ([\d,]+) MB", text, re.I)
+    if memory:
+        fields.append(
+            "Memory range (MB) | Minimum | Maximum\nFunction memory | "
+            + " | ".join(n.replace(",", "") for n in memory.groups())
+        )
+    free = re.search(
+        r"free tier (?:provides|includes) (one|[0-9]+) million requests.{0,65}?per month", text, re.I
+    )
+    if free:
+        units = 1 if free[1].casefold() == "one" else int(free[1])
+        fields.append(f"Free tier | {units * 1000000:,} requests per month ({units * 1000000} requests)")
+    return fields
+
+
+def birth_record(block):
+    lines = [" ".join(line.split()) for line in block.splitlines()]
+    name = next((line.split(" Nobel Prize")[0] for line in lines if " Nobel Prize" in line), "")
+    birth = next((line for line in lines if line.startswith("Born:")), "")
+    year = re.search(r"\b(?:18|19|20)\d{2}\b", birth)
+    if name and year:
+        return f"{name} was born in {year[0]}. " + birth + "\n" + "\n".join(lines)
+    return block
+
+
 def select(url, query, passages, ordered):
     if not query.strip() or not passages or not ordered:
         return
@@ -154,6 +182,11 @@ def select(url, query, passages, ordered):
     if not safe:
         return
     if url.startswith(TECH) and safe[0].title.endswith(" excerpts"):
+        if "aws.amazon.com/lambda" in url:
+            text = safe[0].content
+            fields = numeric_fields(text)
+            if fields:
+                return excerpt(safe[0].title, fields + [text.split("Your charges would be calculated")[0]])
         return safe[0]
     if url in RELEASE_DATES:
         return safe[0]
@@ -168,6 +201,8 @@ def select(url, query, passages, ordered):
         )
     if url.startswith(laureates.ROOT):
         facts = [p.content for p in safe if p.title.casefold() == "facts"]
+        if facts and "/medicine/" in url:
+            return excerpt("Facts", [birth_record(block) for block in facts])
         if facts:
             return excerpt(
                 "Facts",
@@ -293,7 +328,9 @@ def select(url, query, passages, ordered):
                     return excerpt(
                         "Selection statistics",
                         [
-                            f"ACL {edition[1]} main conference accepted papers: {match[1].replace(',', '')}\n"
+                            safe[0].content[:240]
+                            + "\n"
+                            + f"ACL {edition[1]} accepted {match[1].replace(',', '')} papers to the main conference.\n"
                             + sentence[0]
                         ],
                     )
@@ -337,6 +374,24 @@ def select(url, query, passages, ordered):
                         len(c) > 3 and c.isalpha() and c.casefold() in q
                         for c in map(str.strip, line.split("|"))
                     ):
+                        cells = [x.strip() for x in line.split("|")]
+                        years = re.findall(r"\b(?:19|20)\d{2}\b", p.content.splitlines()[0])
+                        for i, state in enumerate(cells[:-1]):
+                            if (
+                                state.casefold() in q
+                                and state.isalpha()
+                                and len(state) > 3
+                                and years
+                                and years[0] in q
+                                and re.fullmatch(r"[0-9,]+", cells[i + 1])
+                            ):
+                                return excerpt(
+                                    p.title,
+                                    [
+                                        f"{state} | {years[0]} census | Resident population\n{state} | {years[0]} | {cells[i + 1]}\nAt the {years[0]} census, {state} had a resident population of {cells[i + 1]}."
+                                    ],
+                                    "table",
+                                )
                         return p
         if words & {"medals", "medal", "census", "standings", "table", "gf", "ga"}:
             match = rows(safe, query)

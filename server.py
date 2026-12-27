@@ -197,16 +197,8 @@ def inspect(body: InspectRequest):
     if body.account:
         ordered = sorted(ordered, key=reply_quality, reverse=True)
         if ordered and body.query.strip() and reply_quality(ordered[0]) >= 8:
-            # A full outline remains available for auditing alternative replies.
-            confirmed = [p for p in ordered if reply_quality(p) >= 8]
-            # A follow-up often says only that a suggestion worked. Show the
-            # preceding reply as well, without mixing text across sources.
-            adjacent = []
-            for answer in confirmed:
-                index = passages.index(answer)
-                if index and passages[index - 1].title.startswith("Post "):
-                    adjacent.append(passages[index - 1])
-            ordered = list(dict.fromkeys(confirmed + adjacent))
+            # Include the practical instructions as well as the confirmation.
+            ordered = [p for p in ordered if reply_quality(p) > 0 or p.title.startswith("Post ")]
     if warnings and not re.search(
         r"researcher|attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I
     ):
