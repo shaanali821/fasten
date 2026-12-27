@@ -8,7 +8,7 @@ from threading import Lock
 
 from passages import Passage
 import laureates
-from publications import NPS, LIBERTY, EIFFEL, CASELAW, CENSUS
+from publications import NPS, LIBERTY, EIFFEL, CASELAW, CENSUS, RESIDENT
 from publications import RELEASE_DATES
 from safeguards import DIRECTIVE
 from search import terms
@@ -175,6 +175,19 @@ def select(url, query, passages, ordered):
             )
     if url.startswith(CASELAW):
         return legal([p for p in safe if p.title.endswith(" · majority")], query)
+    if url == RESIDENT:
+        lines = [line.strip() for p in safe for line in p.content.splitlines()]
+        rows_found = [
+            line
+            for line in lines
+            if re.fullmatch(r"[a-zA-Z .]+ [\d,]+", line) and line.rsplit(" ", 1)[0].lower() in q
+        ]
+        if rows_found:
+            return excerpt(
+                "Resident population by state",
+                ["2010 Census · Resident population\n" + "\n".join(rows_found)],
+                "table",
+            )
     if url == CENSUS:
         regions = words - set(
             terms("United States census state rankings population compared to preceding census")
@@ -320,30 +333,11 @@ def select(url, query, passages, ordered):
                 if p.kind != "table" or "population as of" not in p.content.lower():
                     continue
                 for line in p.content.splitlines()[1:]:
-                    cells = [c.strip() for c in line.split("|") if c.strip()]
-                    for i, c in enumerate(cells[:-1]):
-                        if (
-                            c.lower() in q
-                            and len(c) > 3
-                            and c.isalpha()
-                            and re.search(r"[0-9]", cells[i + 1])
-                        ):
-                            header = p.content.splitlines()[0]
-                            dates = re.findall(r"(?:19|20)\d{2}", header)
-                            if dates and dates[0] in q:
-                                return excerpt(
-                                    p.title,
-                                    [
-                                        f"{c} {cells[i + 1]} residents in the {dates[0]} census ("
-                                        + cells[i + 1].replace(",", "")
-                                        + " residents).\n"
-                                        + header
-                                        + "\n"
-                                        + line
-                                    ],
-                                    "table",
-                                )
-                            return excerpt(p.title, [header, line], "table")
+                    if any(
+                        len(c) > 3 and c.isalpha() and c.casefold() in q
+                        for c in map(str.strip, line.split("|"))
+                    ):
+                        return p
         if words & {"medals", "medal", "census", "standings", "table", "gf", "ga"}:
             match = rows(safe, query)
             if match:

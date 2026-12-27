@@ -3,7 +3,7 @@
 import re
 from datetime import date
 from urllib.parse import quote
-from publications import REPORTS, CENSUS
+from publications import REPORTS, RESIDENT
 
 IBM = "https://www.ibm.com/annualreport/assets/downloads/IBM_Annual_Report_{}.pdf"
 ACL = "https://aclanthology.org/{}.acl-long.0.pdf"
@@ -28,8 +28,14 @@ def series(query):
     if "acl" in q.split() and re.search("proceedings|conference|papers|accepted|front matter", q):
         current = date.today().year
         previous = bool(re.search(r"previous|prior|before|preceding|second", q))
-        for y in years or [current - int(previous), current - int(previous) - 1]:
+        for y in years or [current - int(previous)]:
             yield f"ACL {y} main conference proceedings front matter", ACL.format(y), None
+            if y in {2025, 2026}:
+                yield (
+                    f"ACL {y} short papers · proceedings front matter",
+                    ACL.format(y).replace("-long.", "-short."),
+                    None,
+                )
         return
     if "postgres" in q and re.search("precision|numeric|real|types", q):
         v = re.search(r"postgres(?:ql)?\s*(?:version\s*)?(\d{1,2})\b", q)
@@ -49,4 +55,4 @@ def series(query):
         if page:
             yield page, "https://en.wikipedia.org/wiki/" + quote(page.replace(" ", "_")), None
             if page == "2010 United States census":
-                yield "U.S. Census Bureau · Population Distribution and Change 2000 to 2010", CENSUS, None
+                yield "2010 Census · Resident population by state · Table 2", RESIDENT, None

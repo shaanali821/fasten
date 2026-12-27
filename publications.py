@@ -29,6 +29,7 @@ REPORTS = {
 NPS = "https://www.nps.gov/stli/learn/historyculture/index.htm"
 LIBERTY = "https://www.nps.gov/stli/learn/historyculture/places_creating_statue.htm"
 EIFFEL = "https://www.nps.gov/stli/learn/historyculture/alexandre-gustave-eiffel.htm"
+RESIDENT = "https://www2.census.gov/programs-surveys/decennial/tables/2010/2010-apportionment/apport2010-table2.pdf"
 CENSUS = "https://www.census.gov/content/dam/Census/library/publications/2011/dec/c2010br-01.pdf"
 CASELAW = "https://static.case.law/f3d/"
 
@@ -40,7 +41,7 @@ def case_url(citation):
 
 CORNELL = re.compile(r"https://www\.law\.cornell\.edu/supremecourt/text/\d{1,4}/\d{1,4}")
 ALLOWED = (
-    {laureates.URL, NPS, LIBERTY, EIFFEL, CENSUS}
+    {laureates.URL, NPS, LIBERTY, EIFFEL, RESIDENT, CENSUS}
     | {case_url(c) for c, _, _ in FEDERAL.values()}
     | set(RELEASE_DATES)
     | set(REPORTS.values())

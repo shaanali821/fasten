@@ -224,15 +224,32 @@ def load_document(url):
     ).hexdigest()
     cache = Path(os.environ["FASTEN_LIBRARY"]) / (key + ".json")
     try:
-        if cache.stat().st_size <= 16_000_000:
-            published, rows = json.loads(cache.read_bytes())
-            return published, [Passage(*r) for r in rows]
-    except (OSError, ValueError, TypeError):
-        pass
-    published, passages = parse_page(media, body, url)
+        if cache.stat().st_size > 16_000_000:
+            raise ValueError("Oversize cache")
+        published, rows, *metadata = json.loads(cache.read_bytes())
+        passages = [Passage(*r) for r in rows]
+        # Retain the safety classification with the local parse. A changed rule,
+        # URL or response requires rescanning the content before it can be used.
+        if metadata and metadata[0] == DIRECTIVE.pattern and metadata[1] == DIRECTIVE.flags:
+            flagged = set(metadata[2])
+            for passage in passages:
+                passage.__dict__["flagged"] = passage.slice_id in flagged
+            return published, passages
+    except (OSError, ValueError, TypeError, IndexError):
+        published, passages = parse_page(media, body, url)
+
     try:
         with NamedTemporaryFile("w", dir=cache.parent, delete=False) as f:
-            json.dump([published, [[p.slice_id, p.kind, p.title, p.content] for p in passages]], f)
+            json.dump(
+                [
+                    published,
+                    [[p.slice_id, p.kind, p.title, p.content] for p in passages],
+                    DIRECTIVE.pattern,
+                    int(DIRECTIVE.flags),
+                    [p.slice_id for p in passages if p.flagged],
+                ],
+                f,
+            )
         os.replace(f.name, cache)
     except OSError:
         pass

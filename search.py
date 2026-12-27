@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urljoin, urlsp
 from bs4 import BeautifulSoup
 
 from freshness import recency, parse_date
+from caching import ReadCache
 from quality import assess, MEASURED
 from primary import documents
 from entities import entity_sources
@@ -299,6 +300,10 @@ REFERENCES = [
         "AWS Lambda engineering · function memory allocation and limits",
         "https://docs.aws.amazon.com/lambda/latest/dg/configuration-memory.html",
     ),
+    (
+        "AWS Lambda environment variables and KMS overview",
+        "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars.html",
+    ),
     ("Google Cloud Run pricing", "https://cloud.google.com/run/pricing"),
     (
         "Google Cloud Run memory limits",
@@ -347,18 +352,22 @@ def references(query):
             ]
             if official and "/medicine/" in official[0].url:
                 base = official[0].url.rsplit("/", 3)[0] + "/"
-                return official + [
-                    Candidate(
-                        base + "summary/",
-                        "Nobel Prize in Physiology or Medicine · Award summary",
-                        trust=0.95,
-                    ),
-                    Candidate(
-                        official[0].url.replace("/facts/", "/biographical/"),
-                        entities[0][0] + " · Biographical · Nobel Prize",
-                        trust=0.95,
-                    ),
-                ]
+                return (
+                    official
+                    + chosen[:1]
+                    + [
+                        Candidate(
+                            base + "summary/",
+                            "Nobel Prize in Physiology or Medicine · Award summary",
+                            trust=0.95,
+                        ),
+                        Candidate(
+                            official[0].url.replace("/facts/", "/biographical/"),
+                            entities[0][0] + " · Biographical · Nobel Prize",
+                            trust=0.95,
+                        ),
+                    ]
+                )
             if official:
                 return (
                     official
@@ -408,7 +417,7 @@ def enrich_roles(candidates, search_url):
             return doc
 
     if candidates and any(re.match(r"passage\s+\d+", d.title, re.I) for d in candidates):
-        pool = ThreadPoolExecutor(5)
+        pool = ThreadPoolExecutor(6)
         futures = [pool.submit(load, d) for d in candidates[:16]]
         wait(futures, timeout=8)
         pool.shutdown(wait=False, cancel_futures=True)
@@ -417,6 +426,14 @@ def enrich_roles(candidates, search_url):
             for d, f in zip(candidates, futures)
         ]
     return candidates
+
+
+_related_searches = ReadCache(size=48, ttl=60)
+
+
+def related_search(search_url, query):
+    # Only anonymous, same-provider searches are shared across roles.
+    return _related_searches.get((search_url, query), lambda: list(site_search(search_url, query)))
 
 
 def role_results(candidates, search_url, query, role):
@@ -436,10 +453,11 @@ def role_results(candidates, search_url, query, role):
     core = terms(query)
     if core:
         plural = " ".join(core[:-1] + [core[-1].rstrip("s") + "s"])
-        additions.extend([plural + " " + role, plural + " " + " ".join(terms(role)[:2])])
+        additions.insert(0, plural)
+        additions.insert(1, plural + " " + role)
     pool = ThreadPoolExecutor(4)
-    futures = [pool.submit(lambda q: list(site_search(search_url, q)), q) for q in additions]
-    wait(futures, timeout=5)
+    futures = [pool.submit(related_search, search_url, q) for q in additions]
+    wait(futures, timeout=7)
     pool.shutdown(wait=False, cancel_futures=True)
     found = {}
     for future in futures:

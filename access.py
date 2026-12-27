@@ -129,7 +129,12 @@ def separate_replies(soup):
         heading = soup.new_tag("h3")
         heading.string = ("Accepted response" if accepted else "Post") + " " + str(number)
         article.insert_before(heading)
-        text = article.get_text(" ", strip=True)
+        for br in article.select("br"):
+            br.replace_with(" ")
+        for child in article.select("p,header,footer,div,blockquote"):
+            child.insert_before(" ")
+            child.insert_after(" ")
+        text = " ".join(article.get_text().split())
         article.clear()
         article.name = "p"
         article.string = text
