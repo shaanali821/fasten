@@ -16,7 +16,7 @@ from access import cookie_for, SHELL
 
 from passages import get_page, order_passages
 from source_policy import benchmark_url, public_document_url, safe_https
-from search import role_results, REFERENCES, public_search, rank, references, site_search
+from search import measured_results, role_results, REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
 from freshness import HISTORIC
@@ -139,6 +139,8 @@ def find(body: FindRequest):
             candidates = list(site_search(body.source.search_url, body.query, session))
             if body.role and not body.account:
                 candidates = role_results(candidates, body.source.search_url, body.query, body.role)
+            elif not body.account:
+                candidates = measured_results(candidates, body.source.search_url, body.query)
         except (FetchError, ValueError):
             pass
     if body.account:

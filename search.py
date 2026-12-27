@@ -12,7 +12,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urljoin, urlsp
 from bs4 import BeautifulSoup
 
 from freshness import recency, parse_date
-from quality import assess
+from quality import assess, MEASURED
 from primary import documents
 from entities import entity_sources
 from publications import NPS
@@ -387,15 +387,62 @@ def role_results(candidates, search_url, query, role):
             additions.append(" ".join((query, ROLE_CONTEXT[word].split()[0], word)))
             break
 
-    pool = ThreadPoolExecutor(2)
+    # Include both grammatical numbers, since literal providers may not stem words.
+    core = terms(query)
+    if core:
+        plural = " ".join(core[:-1] + [core[-1].rstrip("s") + "s"])
+        additions.extend([plural + " " + role, plural + " " + " ".join(terms(role)[:2])])
+    pool = ThreadPoolExecutor(4)
     futures = [pool.submit(lambda q: list(site_search(search_url, q)), q) for q in additions]
     wait(futures, timeout=5)
     pool.shutdown(wait=False, cancel_futures=True)
     found = {}
     for future in futures:
         if future.done() and not future.cancelled() and not future.exception():
-            for doc in future.result()[:5]:
+            for doc in future.result()[:8]:
                 found.setdefault(doc.url, doc)
     for doc in candidates:
         found.setdefault(doc.url, doc)
-    return enrich_roles(list(found.values()), search_url)
+
+    # Prefer candidates containing both query and role terms before materializing hits.
+    def topic(d):
+        fields = {w.rstrip("s") for w in terms(d.title + " " + d.text)}
+        return 3 * len({w.rstrip("s") for w in terms(query)} & fields) + len(context & fields)
+
+    return enrich_roles(sorted(found.values(), key=topic, reverse=True), search_url)
+
+
+def measured_results(candidates, search_url, query):
+    """Keep primary test reports and their linked data ahead of listicles."""
+    if not re.search(r"\b(?:test|evidence|measured|benchmark|experiment)\b", query, re.I):
+        return candidates
+    primary = [
+        d
+        for d in candidates
+        if MEASURED.search(d.title)
+        and not DIRECTIVE.search(d.title)
+        and urlsplit(d.url).netloc == urlsplit(search_url).netloc
+    ]
+    if not primary:
+        return candidates
+    report = primary[0]
+    try:
+        final, media, body = fetch(report.url, headers={"Accept": "text/html"}, max_bytes=250000)
+        if "html" not in media:
+            return candidates
+        soup = BeautifulSoup(body, "lxml")
+        for a in soup.select("a[href]"):
+            data = urljoin(final, a["href"])
+            title = a.get_text(" ", strip=True)
+            if (
+                urlsplit(data).scheme == "https"
+                and urlsplit(data).netloc == urlsplit(search_url).netloc
+                and re.search(r"csv|raw (data|results)", title, re.I)
+                and not DIRECTIVE.search(title)
+            ):
+                return primary + [
+                    Candidate(data, title + " · " + report.title, date=report.date, trust=report.trust)
+                ]
+    except (FetchError, ValueError):
+        pass
+    return candidates

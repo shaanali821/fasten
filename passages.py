@@ -1,4 +1,9 @@
 import hashlib
+import json
+import os
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from library_index import read_mirror
 import math
 from collections import Counter
 import re
@@ -42,6 +47,25 @@ class Passage:
 def extract(body, media):
     if media == "application/pdf" or body.startswith(b"%PDF-"):
         return pdf_sections(body)
+    if media == "text/csv":
+        import csv, io
+
+        reader = csv.reader(io.StringIO(body.decode("utf-8-sig", "replace")))
+        header = " | ".join(next(reader, []))
+        chunks = []
+        rows = []
+        size = 0
+        for row in reader:
+            line = " | ".join(row)
+            if rows and size + len(line) > 3000:
+                chunks.append(("table", "CSV", "\n".join([header] + rows)))
+                rows = []
+                size = 0
+            rows.append(line)
+            size += len(line) + 1
+        if rows:
+            chunks.append(("table", "CSV", "\n".join([header] + rows)))
+        return "CSV", None, chunks
     if media == "text/plain":
         return (
             "Document",
@@ -147,10 +171,34 @@ def parse_page(media, body, url=""):
     return published, passages
 
 
+def load_document(url):
+    """Persist parsing work only when the operator already mirrored this public body."""
+    raw = read_mirror(url)
+    if not raw:
+        return parse_page(*read_page(url), url=url)
+    media, body = raw
+    key = hashlib.sha256(b"parsed-v2" + url.encode() + body).hexdigest()
+    cache = Path(os.environ["FASTEN_LIBRARY"]) / (key + ".json")
+    try:
+        if cache.stat().st_size <= 16_000_000:
+            published, rows = json.loads(cache.read_bytes())
+            return published, [Passage(*r) for r in rows]
+    except (OSError, ValueError, TypeError):
+        pass
+    published, passages = parse_page(media, body, url)
+    try:
+        with NamedTemporaryFile("w", dir=cache.parent, delete=False) as f:
+            json.dump([published, [[p.slice_id, p.kind, p.title, p.content] for p in passages]], f)
+        os.replace(f.name, cache)
+    except OSError:
+        pass
+    return published, passages
+
+
 def get_page(url, cookie=""):
     if cookie:
         return parse_page(*read_page(url, cookie))
-    return page_cache.get(url, lambda: parse_page(*read_page(url), url=url))
+    return page_cache.get(url, lambda: load_document(url))
 
 
 def order_passages(passages, query):

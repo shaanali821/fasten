@@ -177,49 +177,7 @@ def select(url, query, passages, ordered):
             )
         ]
         if tables:
-            # Pair requested line items with the dates in their own statement.
-            years = re.findall(r"(?:19|20)\d{2}", query)
-            relevant = []
-            for table in tables:
-                lines = table.content.splitlines()
-                dates = re.findall(r"(?:19|20)\d{2}", " ".join(lines[:2]))
-                for line in lines[1:]:
-                    cells = [c.strip() for c in line.split("|")]
-                    if len(cells) < 2 or not cells[0]:
-                        continue
-                    label = re.sub(r"\s*\(.*", "", cells[0]).strip()
-                    fields = set(terms(label))
-                    if (
-                        not fields
-                        or not fields <= words
-                        or fields <= {"total", "assets", "current", "net", "taxes", "cash"}
-                        and label.lower() not in q
-                    ):
-                        continue
-                    if (
-                        label.lower() in {"net", "total", "at"}
-                        or any(c.isdigit() for c in label)
-                        or not any(c.isdigit() for c in line)
-                    ):
-                        continue
-                    col = cells[-len(dates) :] if dates else []
-                    if not dates or len(col) != len(dates):
-                        continue
-                    line_text = (
-                        label + " | " + " | ".join(f"{year}: {value}" for year, value in zip(dates, col))
-                    )
-                    priority = (
-                        5 * int(bool(years and dates[0] == years[0]))
-                        + len(fields)
-                        + 3 * int(label.lower() in q)
-                    )
-                    relevant.append((priority, label, line_text))
-            if relevant:
-                unique = {}
-                for _, label, line in sorted(relevant, reverse=True):
-                    if not any(label.lower() in previous for previous in unique):
-                        unique.setdefault(label.lower(), line)
-                return excerpt("Financial position · selected rows", list(unique.values())[:6], "table")
+            # Keep source dates, units and neighboring lines for disambiguation.
             return excerpt(tables[0].title, [p.content for p in tables[:3]], "table")
     if "aclanthology.org/" in url:
 
@@ -260,7 +218,10 @@ def select(url, query, passages, ordered):
         if codes:
             return excerpt(
                 "Character sets · MIBenum",
-                ["\n".join(f"{name} | MIBenum {value}" for _, name, value in sorted(set(codes)))],
+                [
+                    "Name | MIBenum\n"
+                    + "\n".join(f"{name} | {value}" for _, name, value in sorted(set(codes)))
+                ],
                 "table",
             )
     if "iana.org/" in url or "postgresql.org/" in url or ("peps.python.org" in url and "table" in words):
@@ -283,7 +244,11 @@ def select(url, query, passages, ordered):
                             dates = re.findall(r"(?:19|20)\d{2}", header)
                             if dates and dates[0] in q:
                                 return excerpt(
-                                    p.title, [f"{c} | {dates[0]} population | {cells[i + 1]}"], "table"
+                                    p.title,
+                                    [
+                                        f"State | Resident population {dates[0]} census\n{c} | {cells[i + 1]}"
+                                    ],
+                                    "table",
                                 )
                             return excerpt(p.title, [header, line], "table")
         if words & {"medals", "medal", "census", "standings", "table", "gf", "ga"}:
@@ -318,7 +283,7 @@ def select(url, query, passages, ordered):
             ]
         return excerpt(
             "Overview and matching passages",
-            [p.content for p in intro[:1] + facts[:1] + more[:3] + topic[:1]],
+            [p.content for p in intro[:2] + facts[:1] + more[:3] + topic[:1]],
         )
     if "peps.python.org/" in url:
         relevant = [
