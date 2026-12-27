@@ -19,6 +19,7 @@ from evidence import extract_snippet, verify
 from citation_sources import read_source
 from freshness import HISTORIC
 from safeguards import warnings_for
+from research import research
 from scorecard import benchmark
 from urllib.parse import urlsplit
 from pydantic import field_validator
@@ -246,6 +247,19 @@ def audit(body: Citation):
     proof = verify(body.text, body.claim, body.quote, linked_text)
     return {**proof, "source_url": source_url, "linked_url": linked_url,
             "hop_verified": bool(linked_url)}
+
+
+class ResearchRequest(BaseModel):
+    urls: list[str] = Field(min_length=2, max_length=4)
+    query: str = Field(min_length=1, max_length=1500)
+
+
+@app.post("/research")
+def compare(body: ResearchRequest):
+    urls = list(dict.fromkeys(checked_url(url) for url in body.urls))
+    if len(urls) < 2:
+        raise FetchError("unsupported", "Select two different sources.")
+    return research(urls, body.query)
 
 
 @app.post("/benchmark")
