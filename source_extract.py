@@ -5,7 +5,7 @@ from lxml import html
 from safeguards import HIDDEN, DIRECTIVE
 from publications import RELEASE_DATES
 
-TECH = ('https://aws.amazon.com/', 'https://docs.aws.amazon.com/', 'https://cloud.google.com/',
+TECH = ('https://aws.amazon.com/', 'https://docs.aws.amazon.com/', 'https://cloud.google.com/', 'https://docs.cloud.google.com/',
         'https://developers.cloudflare.com/')
 FACETS = {
     'pricing': (r'free tier (?:includes|offers|provides)|million (?:free )?requests (?:free|per month|and)|requests .{0,40}free per month',
@@ -57,7 +57,7 @@ def technical(url, body):
         for i,(_,title,text) in enumerate(blocks):
             m=re.search(pattern,text,re.I|re.M)
             if m:
-                excerpt=text[max(0,m.start()-135):m.end()+205]
+                excerpt=text[max(0,m.start()-300):m.end()+205]
                 hits.append((i,excerpt))
         if 'vCPU' in pattern:
             hits = hits[::-1]

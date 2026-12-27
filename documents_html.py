@@ -32,7 +32,7 @@ def filing(tree):
         title = next((t for t in reversed(captions) if 4 < len(t) < 110 and
                       re.search(r'balance sheets?|statements? of|financial position|cash flows',t,re.I)), '')
         title = title or next((t for t in reversed(captions) if 4 < len(t) < 90), 'Annual report')
-        if re.search(r'total current assets', ' '.join(rows), re.I) and re.search(r'cash and cash equivalents', ' '.join(rows), re.I):
+        if re.search(r'total current assets', ' '.join(rows), re.I) and re.search(r'cash and cash equivalents', ' '.join(rows), re.I) and not re.search(r'financial position',title,re.I):
             title='Balance Sheets'
         header = rows[:2] if len(rows) > 2 and re.search(r'20[0-9]{2}',rows[1]) and not re.search(r'20[0-9]{2}',rows[0]) else rows[:1]
         for i in range(len(header),len(rows),12):
@@ -83,8 +83,8 @@ def published_html(url, body):
             el.drop_tree()
     if url.startswith(('https://www.sec.gov/', 'https://www.microsoft.com/investor/')):
         return list(filing(tree))
-    if url.startswith('https://supreme.justia.com/'):
-        opinions = tree.xpath('//*[@id="tab-opinion"]')
+    if 'justia.com/' in url or 'law.cornell.edu/' in url:
+        opinions = tree.xpath('//*[@id="tab-opinion" or @id="opinion" or @class="bodytext"]')
         if opinions:
             text = ' '.join(' '.join(opinions[0].itertext()).split())
             text = re.sub(r'Page \d+ U\. S\. \d+','',text)

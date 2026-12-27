@@ -17,8 +17,8 @@ from access import cookie_for, SHELL
 from passages import get_page, order_passages
 from primary import PUBLIC_DOCUMENT
 from collections_search import EXTRA
-from publications import ALLOWED
-from search import enrich_roles, REFERENCES, public_search, rank, references, site_search
+from publications import ALLOWED, CORNELL
+from search import role_results, REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
 from freshness import HISTORIC
@@ -85,7 +85,7 @@ class PageRequest(RequestBody):
     @field_validator("url")
     @classmethod
     def validate_source(cls, value):
-        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value) and not EXTRA.fullmatch(value) and value not in ALLOWED:
+        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value) and not EXTRA.fullmatch(value) and value not in ALLOWED and not CORNELL.fullmatch(value):
             parsed = urlsplit(value)
             if parsed.scheme != "https" or parsed.netloc != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
                 raise ValueError("Unsupported public source")
@@ -134,7 +134,7 @@ def find(body: FindRequest):
         try:
             candidates = list(site_search(body.source.search_url, body.query, body.session_for(body.source.search_url)))
             if body.role and not body.account:
-                candidates=enrich_roles(candidates,body.source.search_url)
+                candidates=role_results(candidates,body.source.search_url,body.query,body.role)
         except (FetchError, ValueError):
             pass
     if not candidates:

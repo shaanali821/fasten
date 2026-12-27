@@ -8,6 +8,7 @@ from pathlib import Path
 FILINGS = json.loads(Path(__file__).with_name('filings.json').read_text())
 PUBLIC_DOCUMENT = re.compile(
     r"https://(?:www\.rfc-editor\.org/rfc/rfc\d{1,5}\.html|peps\.python\.org/pep-\d{4}/"
+    r"|www\.law\.cornell\.edu/supremecourt/text/\d{1,4}/\d{1,4}"
     r"|supreme\.justia\.com/cases/federal/us/\d{1,4}/\d{1,4}/"
     r"|www\.sec\.gov/Archives/edgar/data/\d+/\d{18}/[a-zA-Z0-9_.-]+\.htm[l]?)"
 )
@@ -45,6 +46,7 @@ def documents(query):
             if (words - {'the','a','of','in','for','from','python','type','standard'}) & set(title.lower().split()):
                 yield f'Python PEP {n} {title}', f'https://peps.python.org/pep-{n:04d}/', None
     for v,p in re.findall(r'\b(\d{1,4})\s+u\.?\s?s\.?\s+(\d{1,4})\b', q)[:3]:
+        yield f'{v} U.S. {p} Supreme Court opinion (Cornell LII)',f'https://www.law.cornell.edu/supremecourt/text/{v}/{p}',None
         yield f'{v} U.S. {p} Supreme Court opinion', f'https://supreme.justia.com/cases/federal/us/{v}/{p}/', None
     for name,(v,p) in CASES.items():
         if name.split()[0].lower() in words and name.split()[-1].lower() in words:

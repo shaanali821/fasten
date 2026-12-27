@@ -5,6 +5,7 @@ import json
 import re
 
 from freshness import parse_date
+import laureates
 
 RELEASES = json.loads(Path(__file__).with_name('releases.json').read_text())
 RELEASE_DATES = {u:d for product,version,d,u in RELEASES}
@@ -18,14 +19,16 @@ REPORTS = {
     ('ibm',2023):'https://www.sec.gov/Archives/edgar/data/51143/000005114324000012/ibm-20231231_d2.htm',
     ('microsoft',2023):'https://www.microsoft.com/investor/reports/ar23/index.html'
 }
-ALLOWED = set(RELEASE_DATES) | set(REPORTS.values()) | {url for _,a,b in FEDERAL.values() for url in (a,b)}
+NPS = 'https://www.nps.gov/stli/learn/historyculture/index.htm'
+CORNELL = re.compile(r'https://www\.law\.cornell\.edu/supremecourt/text/\d{1,4}/\d{1,4}')
+ALLOWED = {laureates.URL,NPS} | set(RELEASE_DATES) | set(REPORTS.values()) | {url for _,a,b in FEDERAL.values() for url in (a,b)}
 
 
 def resolve(query):
     q=query.casefold()
     for title,(citation,original,mirror) in FEDERAL.items():
         if citation.lower() in q or all(t.lower() in q for t in title.split()[:3:2]):
-            for url in (original,mirror):
+            for url in (mirror,original):
                 yield title+' — '+citation+' opinion',url,None
             return
     if not re.search(r'\b(?:release\w*|lts|latest|stable|newest|version\w*|series)\b',q):

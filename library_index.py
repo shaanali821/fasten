@@ -26,6 +26,8 @@ def read_mirror(url):
         raw = path.read_bytes()
     except OSError:
         return
+    if raw.startswith(b'prize_year,'):
+        return 'text/csv',raw
     if raw.startswith(b'%PDF'):
         return 'application/pdf', raw
     if raw.lstrip().startswith(b'<'):

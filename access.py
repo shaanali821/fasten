@@ -54,10 +54,24 @@ def read_page(url, cookie=""):
     if media not in {"text/html", "application/xhtml+xml"}:
         return media, body
     # Limit additional requests to small app shells, not every article with scripts.
-    if len(body) > 200000 or b'<script' not in body.lower() and b'data-' not in body:
+    if len(body) > 200000 or (not cookie and b'<script' not in body.lower() and b'data-' not in body):
         return media, body
     soup = BeautifulSoup(body, "html.parser")
     if cookie:
+        # Preserve the attribution and the status label for each forum response.
+        articles=soup.select('article')
+        if len(articles)>1:
+            for article in articles:
+                if article.find('article'):
+                    continue
+                for hidden in article.select("script,style,[hidden],[aria-hidden=true]"):
+                    hidden.decompose()
+                parts=[article.get_text(" ",strip=True)]
+                if re.search(r'accepted|solution|resolved', ' '.join(article.get('class',[])), re.I):
+                    parts.insert(0,"Accepted response")
+                article.clear()
+                article.name="p"
+                article.string=" ".join(parts)
         # Keep the visible text of replies even when a site uses bare divs.
         for el in soup.select('[data-answer], [data-reply], .reply, .answer, .comment, [role="article"]'):
             if not el.select_one('p,ul,ol,table,article,blockquote,li') and el.get_text(strip=True):

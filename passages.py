@@ -17,6 +17,8 @@ from access import read_page
 from primary import PUBLIC_DOCUMENT
 from documents_html import published_html
 from encyclopedia import article
+from publications import CORNELL
+import laureates
 from source_extract import TECH, technical, release_page, RELEASE_DATES
 
 
@@ -89,7 +91,9 @@ page_cache = ReadCache()
 
 
 def parse_page(media, body, url=""):
-    if url in RELEASE_DATES and "html" in media:
+    if url==laureates.URL and body.startswith(b'prize_year,'):
+        published, chunks = None,list(laureates.records(body))
+    elif url in RELEASE_DATES and "html" in media:
         published, chunks = RELEASE_DATES[url], list(release_page(url,body))
     elif url.startswith(TECH) and "html" in media:
         published, chunks = None,list(technical(url,body))
@@ -97,7 +101,7 @@ def parse_page(media, body, url=""):
             _, published, chunks = extract(body,media)
     elif url.startswith("https://en.wikipedia.org/wiki/") and "html" in media:
         published, chunks = None, list(article(body))
-    elif (PUBLIC_DOCUMENT.fullmatch(url) or url.startswith("https://www.microsoft.com/investor/")) and "html" in media and "peps.python.org" not in url:
+    elif (PUBLIC_DOCUMENT.fullmatch(url) or CORNELL.fullmatch(url) or url.startswith(('https://law.justia.com/', 'https://www.microsoft.com/investor/'))) and "html" in media and "peps.python.org" not in url:
         published, chunks = None, published_html(url, body)
     else:
         _, published, chunks = extract(body, media)

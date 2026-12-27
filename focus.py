@@ -5,7 +5,9 @@ import re
 from collections import Counter, OrderedDict
 from threading import Lock
 
-from passages import Passage, order_passages
+from passages import Passage
+import laureates
+from publications import NPS
 from publications import RELEASE_DATES
 from safeguards import DIRECTIVE
 from search import terms
@@ -137,11 +139,43 @@ def select(url,query,passages,ordered):
         return safe[0]
     if url in RELEASE_DATES:
         return safe[0]
-    if 'justia.com/' in url or '.uscourts.gov/' in url:
+    if url==laureates.URL:
+        return excerpt('Award records · prize, laureate, birth and citation',laureates.matches(query,safe),'table')
+    if url==NPS:
+        return excerpt('Park history',[p.content for p in safe if 'dedicat' in p.content.lower()])
+    if 'justia.com/' in url or '.uscourts.gov/' in url or 'law.cornell.edu/' in url:
         return legal(safe,query)
     if 'sec.gov/Archives/' in url or 'microsoft.com/investor/' in url:
         tables=[p for p in ordered if p.kind=='table' and re.match(r'^(?:consolidated )?(?:balance sheets?|statements? of financial position)(?: *·|$)',p.title,re.I)]
         if tables:
+            # Pair requested line items with the dates in their own statement.
+            years = re.findall(r'(?:19|20)\d{2}',query)
+            relevant=[]
+            for table in tables:
+                lines=table.content.splitlines()
+                dates=re.findall(r'(?:19|20)\d{2}', ' '.join(lines[:2]))
+                for line in lines[1:]:
+                    cells=[c.strip() for c in line.split('|')]
+                    if len(cells)<2 or not cells[0]:
+                        continue
+                    label=re.sub(r'\s*\(.*','',cells[0]).strip()
+                    fields=set(terms(label))
+                    if not fields or not fields <= words or fields <= {'total','assets','current','net','taxes','cash'} and label.lower() not in q:
+                        continue
+                    if label.lower() in {"net","total","at"} or any(c.isdigit() for c in label) or not any(c.isdigit() for c in line):
+                        continue
+                    col=cells[-len(dates):] if dates else []
+                    if not dates or len(col)!=len(dates):
+                        continue
+                    line_text=label+' | '+' | '.join(f'{year}: {value}' for year,value in zip(dates,col))
+                    priority=5*int(bool(years and dates[0]==years[0]))+len(fields)+3*int(label.lower() in q)
+                    relevant.append((priority,label,line_text))
+            if relevant:
+                unique={}
+                for _,label,line in sorted(relevant,reverse=True):
+                    if not any(label.lower() in previous for previous in unique):
+                        unique.setdefault(label.lower(),line)
+                return excerpt('Financial position · selected rows',list(unique.values())[:6],'table')
             return excerpt(tables[0].title,[p.content for p in tables[:3]],'table')
     if 'aclanthology.org/' in url:
         def weight(p):
@@ -149,10 +183,39 @@ def select(url,query,passages,ordered):
             return (5*len(re.findall(r'\b(?:accepted|acceptance|selected|main conference|main track|long papers|short papers)\b',s))
                     +len(re.findall(r'\b\d[\d,]{2,5}\b',s)))
         top=sorted(safe,key=weight,reverse=True)
-        return excerpt('Proceedings · selection statistics',[p.content for p in top[:3]])
+        facts=[]
+        for p in top[:8]:
+            line=' '.join(p.content.split())
+            for m in re.finditer(r'(?:[0-9,]+ papers (?:were )?accepted to the main conference|accepted [0-9,]+ papers)',line,re.I):
+                facts.append(line[max(0,m.start()-75):m.end()+165])
+        return excerpt('Proceedings · selection statistics',facts or [p.content for p in top[:2]])
+    if 'iana.org/' in url and 'mibenum' in q:
+        codes=[]
+        for p in safe:
+            if p.kind!='table':
+                continue
+            for line in p.content.splitlines():
+                fields=[f.strip() for f in line.split('|')]
+                if len(fields)>2 and fields[2].isdigit() and fields[1] and re.search(r'(?<![\w-])'+re.escape(fields[1])+r'(?![\w-])',q,re.I):
+                    codes.append((q.index(fields[1].lower()),fields[1],fields[2]))
+        if codes:
+            return excerpt('Character sets · MIBenum',['\n'.join(f'{name} | MIBenum {value}' for _,name,value in sorted(set(codes)))],'table')
     if 'iana.org/' in url or 'postgresql.org/' in url or ('peps.python.org' in url and 'table' in words):
         return rows(safe,query)
     if 'en.wikipedia.org/wiki/' in url:
+        if 'census' in words and 'population' in words and 'change' not in words:
+            for p in safe:
+                if p.kind!='table' or 'population as of' not in p.content.lower():
+                    continue
+                for line in p.content.splitlines()[1:]:
+                    cells=[c.strip() for c in line.split('|') if c.strip()]
+                    for i,c in enumerate(cells[:-1]):
+                        if c.lower() in q and len(c)>3 and c.isalpha() and re.search(r'[0-9]',cells[i+1]):
+                            header=p.content.splitlines()[0]
+                            dates=re.findall(r'(?:19|20)\d{2}',header)
+                            if dates and dates[0] in q:
+                                return excerpt(p.title,[f"{c} | {dates[0]} population | {cells[i+1]}"],'table')
+                            return excerpt(p.title,[header,line],'table')
         if words & {'medals','medal','census','standings','table','gf','ga'}:
             match=rows(safe,query)
             if match:
@@ -161,7 +224,9 @@ def select(url,query,passages,ordered):
         facts=[p for p in safe[:12] if p.kind=='table' and re.search(r'Born|Opened|Established|Launched|Founded|Designed|Dedicated|Opening|Architect|Launch date',p.content)]
         more=[p for p in intro if re.search(r'\b(?:named (?:after|for)|officially opened|dedicated|(?:18|19|20)\d{2} Nobel|Nobel (?:Peace )?Prize)\b',p.content,re.I)]
         topic=[p for p in ordered if p.kind=='section' and len(p.content)>80]
-        return excerpt('Overview and matching passages',[p.content for p in intro[:2]+facts[:1]+more[:2]+topic[:1]])
+        if 'nobel' in words:
+            more=[p for p in intro if re.search('nobel',p.content,re.I) and re.search(r'\b(?:19|20)\d{2}\b',p.content)]
+        return excerpt('Overview and matching passages',[p.content for p in intro[:1]+facts[:1]+more[:3]+topic[:1]])
     if 'peps.python.org/' in url:
         relevant=[p.content for p in safe if 'alias' in q and re.search('TypeAliasType|__value__|lazy evaluation',p.content,re.I)]
         if relevant:
