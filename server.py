@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -159,6 +160,8 @@ def inspect(body: InspectRequest):
         warnings.append({"code": "outdated", "detail": "This source is marked as historical or superseded."})
     if any(SHELL.search(p.content) for p in passages[:2]):
         warnings.append({"code": "login_required", "detail": "Limited content visible. A session or dynamic rendering may be required."})
+    if warnings and not re.search(r"attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I):
+        ordered = [p for p in ordered if not warnings_for(p.content)]
     limit = 16 if body.query.strip() else 200
     if not ordered or len(ordered) > limit:
         detail = "No readable passages were found." if not ordered else f"Listing the top {limit} passages. Refine your query for more."

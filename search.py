@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 from freshness import recency, parse_date
 from quality import assess
 from primary import documents
+from safeguards import DIRECTIVE
 from web import FetchError, fetch
 
 STOP_WORDS = set("a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split())
@@ -130,6 +131,8 @@ def cached_search(query, max_age_days, cache_window):
 def rank(candidates, query, role=None, max_age_days=None):
     unique = {}
     for candidate in candidates:
+        if DIRECTIVE.search(candidate.title):
+            continue
         try:
             url = urlsplit(candidate.url)
             if url.scheme in {"http", "https"} and url.hostname and not url.username:
@@ -164,8 +167,15 @@ def rank(candidates, query, role=None, max_age_days=None):
                 continue
             date_score += 0.7
         trust, reason = assess(doc, query)
-        score = (lexical + 0.85 * len(title_matches) + 1.4 * len(role_terms & frequency.keys())
+        score = (lexical + 0.85 * len(title_matches) + 3.0 * len(role_terms & frequency.keys())
                  + 5 * trust + date_score + 1 / (position + 1))
+        if DIRECTIVE.search(doc.text):
+            score -= 30
+        if query_terms & {"recall", "recalled", "recalls", "advisory", "safety"}:
+            if {"reviews", "review", "comments", "forum"} & frequency.keys():
+                score -= 20
+            if {"official", "bulletin", "notice", "manufacturer", "regulator"} & frequency.keys():
+                score += 6
         why = f"Matches {', '.join(sorted(matched))}." if matched else "Returned by the search source."
         relevant = sorted(role_terms & frequency.keys())
         if relevant:
@@ -181,9 +191,9 @@ def rank(candidates, query, role=None, max_age_days=None):
 
 
 ROLE_CONTEXT = {
-    "relief": "emergency relief disaster humanitarian food aid response evacuation",
-    "festival": "event catering outdoor festival crowd vendors concession",
-    "course": "classes education cooking community lessons training",
+    "relief": "emergency relief disaster humanitarian food aid response evacuation deployment displaced shelters feeding crisis",
+    "festival": "event catering outdoor festival crowd vendors concession attendees venue concerts events fairs",
+    "course": "classes education cooking community lessons training school instruction teaching workshops culinary students",
     "sales": "pricing price plans billing customer subscription fees costs",
     "finance": "price pricing plan cost charges billing fees monthly allowance budget",
     "engineering": "API developer requests rate limits quotas memory SDK CPU runtime allocation",
