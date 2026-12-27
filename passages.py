@@ -1,4 +1,6 @@
 import hashlib
+import math
+from collections import Counter
 import re
 import textwrap
 from dataclasses import dataclass
@@ -12,6 +14,8 @@ from safeguards import DIRECTIVE, HIDDEN, quarantine
 from structured import table_contents, charts, pdf_sections
 from web import FetchError
 from access import read_page
+from primary import PUBLIC_DOCUMENT
+from documents_html import published_html
 
 
 @dataclass(frozen=True)
@@ -82,8 +86,11 @@ def extract(body, media):
 page_cache = ReadCache()
 
 
-def parse_page(media, body):
-    _, published, chunks = extract(body, media)
+def parse_page(media, body, url=""):
+    if PUBLIC_DOCUMENT.fullmatch(url) and "html" in media and "peps.python.org" not in url:
+        published, chunks = None, published_html(url, body)
+    else:
+        _, published, chunks = extract(body, media)
     passages = []
     duplicate_counts = {}
     isolated = []
@@ -103,23 +110,33 @@ def parse_page(media, body):
 def get_page(url, cookie=""):
     if cookie:
         return parse_page(*read_page(url, cookie))
-    return page_cache.get(url, lambda: parse_page(*read_page(url)))
+    return page_cache.get(url, lambda: parse_page(*read_page(url), url=url))
 
 
 def order_passages(passages, query):
     query_terms = set(terms(query))
     data_query = query_terms & {"table", "column", "row", "balance", "medal", "assets", "chart", "figure", "graph"}
 
+    matches = {p.slice_id: (query_terms.intersection(terms(p.content)),
+                            query_terms.intersection(terms(p.title))) for p in passages}
+    freq = Counter(w for body,heading in matches.values() for w in body | heading)
+    weights = {w: 1 + math.log((len(passages)+1)/(count+1)) for w,count in freq.items()}
+
     def score(passage):
-        body_hits = len(query_terms.intersection(terms(passage.content)))
-        title_hits = len(query_terms.intersection(terms(passage.title)))
+        body, heading = matches[passage.slice_id]
+        body_hits = sum(weights[w] for w in body)
+        title_hits = sum(weights[w] for w in heading)
         # An image caption repeated as its own heading is a single signal.
         # Keep actual chart values and explicitly requested images discoverable.
         label = (passage.kind == "chart" and passage.content.strip() == passage.title.strip()
                  and not query_terms.intersection({"image", "figure", "chart", "graph", "photo", "caption", "diagram"}))
         relevance = recency(query, passage.title, None) + body_hits
+        if passage.kind == 'table' and re.match(r'(?:consolidated )?(?:balance sheets?|(?:statements? of )?financial position)\s*(?:·|$)',passage.title,re.I):
+            relevance += 15 if data_query or query_terms & {"inventories","inventory","goodwill","equipment","taxes","liabilities","cash"} else 0
         if not label:
-            relevance += 2 * title_hits
+            relevance += 0.8 * title_hits
+            if re.match(r'consolidated (balance sheet|statements? of financial position)',passage.title,re.I) and body_hits:
+                relevance += 4
             if data_query and passage.kind != "section":
                 relevance += 2
         return (not DIRECTIVE.search(passage.content), relevance, passage.kind == "section", len(passage.content) >= 100)

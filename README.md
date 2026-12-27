@@ -88,3 +88,7 @@ Run this branch locally with the setup above, or start a separate service with F
 | 10 | Select two to four results across searches and open Compare. Check exact passages, links and shared terms. This is an extractive comparison. Complex multi-hop reasoning is left to the calling agent. |
 
 POST /research with {"query":"rate limits","urls":["https://docs.slack.dev/apis/web-api/rate-limits/","https://slack.com/pricing"]} to retrieve cited evidence from both sources. The hosted version accepts the built-in source catalog and English Wikipedia. Use the local runner for organizer-provided URLs. The website's built-in benchmark measures extraction and citation fixtures, separate from the official practice benchmark.
+
+### Document lookup
+
+RFC numbers, PEP numbers, U.S. Reports citations, and selected case and proposal names resolve directly to source documents. The filing index contains links and dates for 381 Form 10-K reports from 35 issuers. Its source is SEC EDGAR submissions metadata at https://data.sec.gov/submissions/ with the issuer's zero-padded CIK. The engine fetches the report on demand. Financial statements supplied only in separate exhibits may be missing. A nonempty inspection query returns up to 16 ranked passages, with a partial warning for longer documents. An empty query requests a broader outline.

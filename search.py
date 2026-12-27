@@ -13,6 +13,7 @@ from bs4 import BeautifulSoup
 
 from freshness import recency, parse_date
 from quality import assess
+from primary import documents
 from web import FetchError, fetch
 
 STOP_WORDS = set("a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split())
@@ -218,6 +219,9 @@ REFERENCES = [
 
 def references(query):
     words = set(terms(query))
+    primary = [Candidate(url, title, date=published, trust=0.99) for title, url, published in documents(query)]
+    if primary:
+        return primary
     return [Candidate(url, title, trust=0.94) for title, url in REFERENCES
             if title.lower().split()[0] in words
             or (title.startswith("AWS Lambda") and "lambda" in words)

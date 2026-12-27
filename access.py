@@ -41,6 +41,8 @@ def json_text(value, depth=0):
 
 def read_page(url, cookie=""):
     options = {"headers": {"Cookie": cookie}} if cookie else {}
+    if url.startswith("https://www.sec.gov/Archives/edgar/data/"):
+        options["max_bytes"] = 16_000_000
     final, media, body = fetch(url, **options)
     if media.endswith("json"):
         return "text/plain", "\n".join(json_text(json.loads(body))).encode()
