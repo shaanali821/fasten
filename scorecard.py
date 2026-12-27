@@ -49,7 +49,11 @@ def benchmark():
     def audit(source, claim, expected, quote="", linked=""):
         clock = perf_counter()
         result = verify(source, claim, quote, linked)
-        faithful = bool(result["evidence"]) and result["evidence"] in source
+        if result["evidence"]:
+            offset = result["evidence_offset"]
+            faithful = source.startswith(result["evidence"], offset)
+        else:
+            faithful = expected == "insufficient" and result["primary_verdict"] == "insufficient"
         if linked:
             faithful = faithful and bool(result["linked_evidence"]) and result["linked_evidence"] in linked
         if quote:

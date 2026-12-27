@@ -57,3 +57,14 @@ Pasted documents go to the API for processing. Run locally for sensitive text.
 Install the optional SDK with `python -m pip install "mcp>=1.12,<2"` after installing requirements. Configure a stdio client to run the virtual environment's Python with the absolute path to mcp_server.py. It exposes search_sources, inspect_page, read_passage, extract_snippet and verify.
 
 Run `python -m unittest` to test extraction, citation checks, ranking and source validation.
+
+## Blocker 2 branch — verbatim evidence and one-hop audits
+
+Run the Python server from this branch and open [Citation verifier](http://127.0.0.1:8787/search/#verify).
+The branch interface uses its own server for every API call. Static hosting alone cannot run the verifier.
+
+1. Paste text or open a result in Search, inspect a passage and select **Verify citation**.
+2. To audit a link, choose **Load source**. Fasten loads the extracted text and lists links from that page. Select one or supply a pasted reference for a manual comparison.
+3. Enter a claim and an optional verbatim quotation. Run the check and download the JSON report for the source URLs, verdicts and character offsets.
+
+The server rechecks the primary text and link before fetching the selected document. Links are page-level references. A verified link establishes that the page links to the document, not that the author intended it as the citation for the particular sentence. The checker uses rule-based comparisons and abstains on uncertain wording or conflicting facts. Offsets are zero-based Unicode character positions in extracted or pasted text. The interface displays one-based character positions. Public mode restricts available URLs to the existing catalog. The local server supports public HTML and plain text within its download limits.

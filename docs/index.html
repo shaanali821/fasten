@@ -5,8 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0e10">
 <title>Fasten · Evidence search</title>
-<link rel="stylesheet" href="style.css?v=4">
-<script defer src="app.js?v=4"></script>
+<link rel="stylesheet" href="style.css?v=blocker2">
+<script defer src="app.js?v=blocker2"></script>
 </head>
 <body>
 <header><div class="bar">
@@ -38,14 +38,18 @@ The webhook delivery timeout is 5 seconds.</textarea></label>
 <button class="primary">Extract snippet</button></form><div id="snippet" aria-live="polite"></div>
 </section>
 <section id="verify" hidden>
-<h1>Citation verifier</h1><p>Compare a factual claim with source text. Use the original wording for the most reliable number and negation checks.</p>
+<h1>Citation verifier</h1><p>Check a claim against the source and one reference it cites. Use the original wording for reliable comparisons.</p>
 <form id="verifyForm" class="panel">
 <label>Claim<input name="claim" required maxlength="1500" value="The Free plan includes 15 seats."></label>
+<label>Source URL (optional)<span class="loadSource"><input type="url" id="sourceAddress" placeholder="https://…" maxlength="4000"><button type="button" id="loadSource">Load source</button></span></label>
+<input type="hidden" name="source_url">
+<div id="sourceStatus" role="status"></div>
 <label>Source document<textarea name="text" rows="4" required maxlength="500000">The Free plan includes 3 seats.
 The Pro plan includes 15 seats.</textarea></label>
 <label>Exact quotation (optional)<input name="quote" maxlength="3000" placeholder="Paste the words attributed to the source"></label>
-<label>Linked source text (optional, one hop)<textarea name="linked_text" rows="3" maxlength="500000" placeholder="Paste the original reference cited by the first document"></textarea></label>
-<button class="primary">Verify citation</button></form><div id="verdict" aria-live="polite"></div>
+<label id="linkPicker" hidden>Follow one link from the loaded page<select name="linked_url"><option value="">Skip or paste a reference below</option></select></label>
+<label id="manualLink">Referenced text (optional, pasted manually)<textarea name="linked_text" rows="3" maxlength="500000" placeholder="Paste the original reference cited by the first document"></textarea></label>
+<button class="primary">Verify citation</button> <button type="button" id="exampleAudit">Try a conflicting reference</button></form><div id="verdict" aria-live="polite"></div>
 </section>
 <section id="combined">
 <div class="hero">

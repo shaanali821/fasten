@@ -15,6 +15,7 @@ from pydantic import BaseModel, Field
 from passages import get_page, order_passages
 from search import REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
+from citation_sources import read_source
 from scorecard import benchmark
 from urllib.parse import urlsplit
 from pydantic import field_validator
@@ -167,6 +168,8 @@ class Snippet(Document):
 
 
 class Citation(Document):
+    source_url: str = Field(default="", max_length=4000)
+    linked_url: str = Field(default="", max_length=4000)
     claim: str = Field(min_length=1, max_length=1500)
     quote: str = Field(default="", max_length=3000)
     linked_text: str = Field(default="", max_length=500000)
@@ -177,9 +180,50 @@ def extract(body: Snippet):
     return extract_snippet(body.text, body.query)
 
 
+def checked_url(url):
+    try:
+        return PageRequest.validate_source(url)
+    except ValueError as exc:
+        raise FetchError("blocked", "Source outside the permitted catalog.") from exc
+
+
+@app.post("/citation-source")
+def citation_source(body: PageRequest):
+    page = read_source(body.url)
+    links = []
+    for target, label in page["links"].items():
+        try:
+            checked_url(target)
+        except FetchError:
+            continue
+        links.append({"url": target, "label": label})
+    page["links"] = links
+    return page
+
+
 @app.post("/verify")
 def audit(body: Citation):
-    return verify(body.text, body.claim, body.quote, body.linked_text)
+    if not body.claim.strip() or not body.text.strip():
+        raise FetchError("unsupported", "Enter a claim and a nonempty source.")
+    linked_text = body.linked_text
+    source_url = linked_url = ""
+    if body.linked_url and (not body.source_url or linked_text.strip()):
+        raise FetchError("unsupported", "Select one reference from the loaded source.")
+    if body.source_url:
+        source = read_source(checked_url(body.source_url))
+        if body.text not in source["text"]:
+            raise FetchError("unsupported", "The source changed. Reload it or verify pasted text.")
+        source_url = source["url"]
+        if body.linked_url:
+            if body.linked_url not in source["links"]:
+                raise FetchError("blocked", "The original page does not cite that URL.")
+            linked = read_source(checked_url(body.linked_url), reference=True)
+            if linked["url"] == source_url:
+                raise FetchError("blocked", "The reference redirects to the original source.")
+            linked_url, linked_text = linked["url"], linked["text"]
+    proof = verify(body.text, body.claim, body.quote, linked_text)
+    return {**proof, "source_url": source_url, "linked_url": linked_url,
+            "hop_verified": bool(linked_url)}
 
 
 @app.post("/benchmark")

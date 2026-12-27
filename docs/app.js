@@ -3,7 +3,7 @@ const statusLine = document.querySelector('#status')
 const results = document.querySelector('#results')
 let controller
 
-const apiOrigin = location.pathname === '/search/' ? location.origin : 'https://fasten-search.onrender.com'
+const apiOrigin = location.origin
 
 async function api(path, fields, signal = new AbortController().signal) {
   const response = await fetch(apiOrigin + '/' + path, {
@@ -180,7 +180,13 @@ function transfer(tool, text, page) {
     form.reset()
     form.elements.text.value = text
     if (tool === 'extract') form.elements.query.value = page.query
-    else form.elements.claim.value = ''
+    else {
+      form.elements.claim.value = ''
+      clearSource()
+      byId('sourceAddress').value = page.url
+      byId('sourceStatus').textContent = 'Search passage selected. Load the full source to check its links.'
+      form.dispatchEvent(new Event('input'))
+    }
     byId(tool === 'extract' ? 'snippet' : 'verdict').replaceChildren()
     location.hash = tool
     form.querySelector('input').focus()
@@ -310,8 +316,8 @@ function toolForm(name, outputId, display) {
       display(panel, data)
       output.replaceChildren(panel)
       output.scrollIntoView({block:'nearest'})
-    } catch {
-      if (!signal.aborted) output.textContent = 'Could not process the text. Check the inputs and try again.'
+    } catch (error) {
+      if (!signal.aborted) output.textContent = error.message
     }
   }
 }
@@ -320,11 +326,100 @@ toolForm('extract', 'snippet', (panel, data) => {
   if (data.quote) panel.append(element('p', data.quote),
     element('small', data.input_tokens + ' → ' + data.output_tokens + ' tokens · ' + data.saved + '% saved · character ' + (data.offset + 1)))
 })
+const citation = byId('verifyForm')
+const fields = citation.elements
+const address = byId('sourceAddress')
+let loading
+
+function clearSource() {
+  loading?.abort()
+  fields.source_url.value = ''
+  fields.linked_url.replaceChildren(new Option('Skip or paste a reference below', ''))
+  byId('linkPicker').hidden = true
+  byId('manualLink').hidden = false
+  fields.linked_text.disabled = false
+  byId('sourceStatus').textContent = ''
+  byId('loadSource').disabled = false
+}
+address.oninput = clearSource
+fields.text.oninput = clearSource
+fields.linked_url.onchange = () => {
+  fields.linked_text.disabled = Boolean(fields.linked_url.value)
+  byId('manualLink').hidden = fields.linked_text.disabled
+}
+byId('loadSource').onclick = async () => {
+  if (!address.value || !address.reportValidity()) {
+    address.focus()
+    byId('sourceStatus').textContent = 'Enter a source URL first.'
+    return
+  }
+  clearSource()
+  citation.dispatchEvent(new Event('input'))
+  const signal = (loading = new AbortController()).signal
+  byId('loadSource').disabled = true
+  const status = byId('sourceStatus')
+  status.textContent = 'Reading source…'
+  try {
+    const page = await api('citation-source', {url:address.value}, signal)
+    if (signal.aborted) return
+    fields.text.value = page.text
+    fields.source_url.value = address.value
+    fields.linked_text.value = ''
+    fields.quote.value = ''
+    for (const link of page.links) {
+      fields.linked_url.add(new Option(link.label + ' — ' + link.url, link.url))
+    }
+    byId('linkPicker').hidden = !page.links.length
+    status.textContent = page.title + ' · ' + page.links.length + ' available links. Quotes use extracted text.'
+  } catch (error) {
+    if (!signal.aborted) status.textContent = error.message
+  } finally {
+    if (!signal.aborted) byId('loadSource').disabled = false
+  }
+}
+byId('exampleAudit').onclick = () => {
+  citation.reset()
+  clearSource()
+  fields.claim.value = 'Access tokens expire after 15 minutes.'
+  fields.text.value = 'Security guide. Access tokens expire after 15 minutes.'
+  fields.quote.value = fields.claim.value
+  fields.linked_text.value = 'Access tokens expire after 30 minutes.'
+  citation.requestSubmit()
+}
+
+function proof(panel, title, decision, text, offset, url, conflicts) {
+  panel.append(element('h3', title + ' · ' + decision))
+  if (url) {
+    const link = element('a', url)
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener'
+    panel.append(link)
+  }
+  if (text) {
+    panel.append(element('blockquote', text), element('small', 'Character ' + (offset + 1)))
+  }
+  for (const sentence of conflicts) panel.append(element('blockquote', sentence))
+}
 toolForm('verify', 'verdict', (panel, data) => {
   panel.append(element('h2', data.verdict === 'insufficient' ? 'Insufficient evidence' : data.verdict.toUpperCase()))
-  panel.append(element('p', data.evidence || 'No matching passage'))
-  if (data.quote_exact !== null) panel.append(element('small', data.quote_exact ? 'Exact quotation' : 'Quotation missing or changed'))
-  if (data.linked_verdict) panel.append(element('h3', 'Linked source · ' + data.linked_verdict), element('p', data.linked_evidence))
+  panel.append(element('p', data.reason))
+  if (data.quote_exact !== null) panel.append(element('small', data.quote_exact
+    ? 'Exact quotation at character ' + (data.quote_offset + 1) : 'Quotation missing or changed'))
+  proof(panel, 'Primary source', data.primary_verdict, data.evidence, data.evidence_offset, data.source_url, data.conflicts)
+  if (data.linked_verdict) proof(panel, data.hop_verified ? 'Verified source link' : 'Pasted reference',
+    data.linked_verdict, data.linked_evidence, data.linked_offset, data.linked_url, data.linked_conflicts)
+  const download = element('button', 'Download audit JSON')
+  download.type = 'button'
+  const report = JSON.stringify({claim:fields.claim.value, quotation:fields.quote.value, ...data}, null, 2)
+  download.onclick = () => {
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(new Blob([report], {type:'application/json'}))
+    a.download = 'fasten-citation.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+  }
+  panel.append(element('hr'), download)
 })
 
 function resetSearch() {

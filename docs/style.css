@@ -123,3 +123,13 @@ body{overflow-x:clip}
   .filters{gap:6px}
   main{padding-top:12px}
 }
+#verify [hidden]{display:none}
+.loadSource{display:flex;gap:10px}
+.loadSource input{flex:1}
+#verifyForm label,#verifyForm select{max-width:100%;min-width:0}
+#verifyForm select{width:100%}
+#sourceStatus,#verdict{overflow-wrap:anywhere}
+#sourceStatus:not(:empty){margin-bottom:16px;color:var(--muted)}
+#verdict blockquote{border-left:3px solid var(--orange);margin:12px 0;padding:10px 14px;background:#0d0e10;white-space:pre-wrap}
+#verdict hr{border:0;border-top:1px solid var(--line);margin:20px 0}
+#exampleAudit{margin-top:10px}

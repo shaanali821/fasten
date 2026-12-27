@@ -70,7 +70,7 @@ def extract_snippet(text, query):
 
 
 def values(text):
-    return [v.replace(",", "") for v in NUMBER.findall(text)]
+    return [re.sub(r"(?<=\d),(?=\d{3}(?:\D|$))", "", v) for v in NUMBER.findall(text)]
 
 
 def verdict(claim, sentence):
@@ -92,30 +92,86 @@ def verdict(claim, sentence):
         if len(cells) != 2 or not values(cells[1]) or len(values(claim)) != 1:
             return "insufficient"
         row, value = cells
-        if not features(row) <= wanted or not features(value) <= wanted:
+        if not features(row) or not features(row) <= wanted or not features(value) <= wanted:
             return "insufficient"
         if wanted - features(row) - features(value) - {"include", "plan", "allow", "offer", "provide"}:
             return "insufficient"
         same = values(claim) == values(value)
         return "supported" if same != bool(NEGATION.search(claim)) else "contradicted"
-    if bool(NEGATION.search(claim)) != bool(NEGATION.search(sentence)):
+    negated = bool(NEGATION.search(claim)) != bool(NEGATION.search(sentence))
+    if values(claim) != values(sentence) and (NEGATION.search(claim) or NEGATION.search(sentence)):
+        return "insufficient"
+    if negated:
         return "contradicted"
     if values(claim) != values(sentence):
         return "contradicted"
     return "supported"
 
 
+def compare_source(text, claim):
+    """Collect decisive evidence, abstaining when the source contradicts itself."""
+    evidence = {}
+    header = []
+    for line in text.splitlines():
+        if "|" in line:
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            if all(re.fullmatch(r"[: -]+", cell) for cell in cells):
+                continue
+            if not values(line):
+                header = cells
+            if header and len(cells) == len(header) and len(header) >= 3:
+                for column, cell in zip(header[1:], cells[1:]):
+                    if not features(column) or not features(column) <= features(claim):
+                        continue
+                    value = cell if features(cell) else f"{cell} {column}"
+                    result = verdict(claim, f"{cells[0]} | {value}")
+                    if result != "insufficient":
+                        evidence.setdefault(result, line.strip())
+        else:
+            header = []
+        for sentence in sentences(line):
+            result = verdict(claim, sentence)
+            if result != "insufficient":
+                evidence.setdefault(result, sentence)
+    if len(evidence) == 1:
+        decision, excerpt = next(iter(evidence.items()))
+    else:
+        decision, excerpt = "insufficient", ""
+    return decision, excerpt, list(evidence.values()) if len(evidence) > 1 else []
+
+
 def verify(text, claim, quote="", linked_text=""):
-    literal = not quote or quote in text
-    primary = best(text, claim)
-    outcome = verdict(claim, primary)
-    linked = best(linked_text, claim) if linked_text else ""
-    linked_verdict = verdict(claim, linked) if linked_text else None
-    if quote and (not literal or verdict(claim, quote) != outcome):
+    primary, excerpt, conflicts = compare_source(text, claim)
+    linked, reference, reference_conflicts = (None, "", [])
+    if linked_text.strip():
+        linked, reference, reference_conflicts = compare_source(linked_text, claim)
+
+    outcome = primary
+    reasons = {
+        "supported": "The source states the claim.",
+        "contradicted": "The source gives a conflicting value or reverses the claim.",
+        "insufficient": "No unambiguous statement establishes this claim.",
+    }
+    reason = reasons[primary]
+    if conflicts:
+        reason = "The source contains conflicting statements."
+    if primary == "supported" and linked is not None:
+        outcome = linked
+        reason = {
+            "supported": "Both sources support the same claim.",
+            "contradicted": "The linked source contradicts the primary statement.",
+            "insufficient": "The linked source does not establish the claim.",
+        }[linked]
+
+    literal = quote in text if quote else None
+    if quote and (not literal or not quote.strip() or quote not in excerpt):
         outcome = "insufficient"
-    if linked_verdict == "contradicted" and outcome == "supported":
-        outcome = "contradicted"
-    elif linked_verdict == "insufficient" and outcome == "supported":
-        outcome = "insufficient"
-    return dict(verdict=outcome, evidence=primary, quote_exact=literal if quote else None,
-                linked_evidence=linked, linked_verdict=linked_verdict)
+        reason = ("The quotation does not occur verbatim in the source." if not literal
+                  else "The quotation is outside the decisive passage.")
+    return dict(verdict=outcome, reason=reason, primary_verdict=primary,
+                evidence=excerpt, evidence_offset=text.find(excerpt) if excerpt else None,
+                conflicts=conflicts, quote_exact=literal,
+                quote_offset=text.find(quote) if literal else None,
+                linked_evidence=reference, linked_verdict=linked,
+                linked_offset=linked_text.find(reference) if reference else None,
+                linked_conflicts=reference_conflicts)
