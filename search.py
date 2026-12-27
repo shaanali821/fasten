@@ -11,6 +11,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urljoin, urlsp
 
 from bs4 import BeautifulSoup
 
+from freshness import recency, parse_date
 from web import FetchError, fetch
 
 STOP_WORDS = set("a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split())
@@ -71,7 +72,7 @@ def site_search(search_url, query, cookie=""):
             if isinstance(href, str) and href:
                 yield Candidate(urljoin(final_url, href), str(row.get("title") or href),
                                 str(row.get("snippet") or row.get("description") or ""),
-                                iso_date(row.get("date")), 0.72)
+                                iso_date(row.get("date") or row.get("published_at") or row.get("updated")), 0.72)
         return
     soup = BeautifulSoup(body, "html.parser")
     for node in soup.select("nav, footer, header, script, style"):
@@ -81,7 +82,10 @@ def site_search(search_url, query, cookie=""):
         href = urljoin(final_url, link["href"])
         if title and link["href"] not in {"#", "/"} and href != final_url:
             container = link.find_parent(["li", "article"]) or link
-            yield Candidate(href, title, container.get_text(" ", strip=True)[:800], trust=0.68)
+            stamp = container.find("time")
+            published = parse_date(stamp.get("datetime") or stamp.get_text()) if stamp else None
+            yield Candidate(href, title, container.get_text(" ", strip=True)[:800],
+                            published.isoformat() if published else None, 0.68)
 
 
 def public_search(query, max_age_days):
@@ -152,11 +156,11 @@ def rank(candidates, query, role=None, max_age_days=None):
             * 2.2 * frequency[word] / (frequency[word] + normalization)
             for word in matched
         )
-        date_score = 0
+        date_score = recency(query, doc.title, doc.date)
         if cutoff and doc.date:
             if date.fromisoformat(doc.date) < cutoff:
                 continue
-            date_score = 0.7
+            date_score += 0.7
         score = (lexical + 0.85 * len(title_matches) + 1.4 * len(role_terms & frequency.keys())
                  + doc.trust + date_score + 1 / (position + 1))
         why = f"Matches {', '.join(sorted(matched))}." if matched else "Returned by the search source."

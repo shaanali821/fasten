@@ -8,6 +8,7 @@ from functools import lru_cache
 from bs4 import BeautifulSoup
 
 from search import iso_date, terms
+from freshness import parse_date, recency
 from safeguards import DIRECTIVE, HIDDEN, quarantine
 from web import FetchError
 from access import read_page
@@ -58,6 +59,11 @@ def extract(body, media):
     page_title = soup.title.get_text(" ", strip=True) if soup.title else "Document"
     stamp = soup.select_one('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')
     published = iso_date(stamp.get("content")) if stamp else None
+    if not published:
+        stamp = soup.select_one('time[datetime], meta[property="article:modified_time"]')
+        if stamp:
+            parsed = parse_date(stamp.get("datetime") or stamp.get("content"))
+            published = parsed.isoformat() if parsed else None
     root = soup.find(id="mw-content-text") or soup.find("main") or soup.body or soup
     for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true], [role=navigation], .navbox, .sidebar, .mw-editsection, .mw-portlet, .metadata, .hatnote, sup.reference"):
         element.decompose()
@@ -128,6 +134,6 @@ def order_passages(passages, query):
     query_terms = set(terms(query))
     return sorted(passages, reverse=True, key=lambda passage: (
         not DIRECTIVE.search(passage.content),
-        2 * len(query_terms & set(terms(passage.title)))
+        recency(query, passage.title, None) + 2 * len(query_terms & set(terms(passage.title)))
         + len(query_terms & set(terms(passage.content))), passage.kind == "section", len(passage.content) >= 100
     ))
