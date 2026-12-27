@@ -1,18 +1,26 @@
 from io import BytesIO
 from textwrap import wrap
 
-from pypdf import PdfReader
+import pypdfium2 as pdfium
+from threading import Lock
+
+_pdf_lock=Lock()
 from web import FetchError
 
 
 def pdf_sections(body):
     try:
-        reader = PdfReader(BytesIO(body), strict=False)
         chunks = []
-        for number, page in enumerate(reader.pages[:250], 1):
-            text = page.extract_text() or ""
-            chunks.extend(("section", f"Page {number}", s)
-                          for s in wrap(text, 1600, replace_whitespace=False))
+        # PDFium is not thread-safe, even for distinct documents.
+        with _pdf_lock, pdfium.PdfDocument(body) as reader:
+            for i in range(min(len(reader),250)):
+                page=reader[i]
+                textpage=page.get_textpage()
+                text=textpage.get_text_bounded().replace('\r','')
+                textpage.close()
+                page.close()
+                chunks.extend(("section", f"Page {i+1}", s)
+                              for s in wrap(text, 1800, replace_whitespace=False))
         if not chunks:
             raise ValueError("No text layer")
         return "PDF", None, chunks

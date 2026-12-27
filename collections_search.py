@@ -2,6 +2,7 @@
 import re
 from datetime import date
 from urllib.parse import quote
+from publications import REPORTS
 
 IBM = 'https://www.ibm.com/annualreport/assets/downloads/IBM_Annual_Report_{}.pdf'
 ACL = 'https://aclanthology.org/{}.acl-long.0.pdf'
@@ -13,12 +14,15 @@ def series(query):
     q = query.casefold()
     years = sorted(set(map(int,re.findall(r'(?:19|20)\d{2}',q))), reverse=True)[:3]
     if re.search(r'\bibm\b|international business machines',q) and re.search(r'financial|report|taxes|balance sheet|assets|inventory|10-?k',q):
-        for y in years or [date.today().year-1]:
+        for y in (years[:1] or [date.today().year-1]):
+            if ('ibm',y) in REPORTS:
+                yield f'IBM {y} Annual Report Consolidated Balance Sheet',REPORTS['ibm',y],None
             yield f'IBM {y} annual report • Consolidated balance sheet and notes',IBM.format(y),None
         return
     if 'acl' in q.split() and re.search('proceedings|conference|papers|accepted|front matter',q):
         current = date.today().year
-        for y in years or range(current,current-3,-1):
+        previous = bool(re.search(r'previous|prior|before|preceding|second',q))
+        for y in years or [current-int(previous)]:
             yield f'ACL {y} main conference proceedings front matter', ACL.format(y),None
         return
     if 'postgres' in q and re.search('precision|numeric|real|types',q):

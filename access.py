@@ -57,6 +57,12 @@ def read_page(url, cookie=""):
     if len(body) > 200000 or b'<script' not in body.lower() and b'data-' not in body:
         return media, body
     soup = BeautifulSoup(body, "html.parser")
+    if cookie:
+        # Keep the visible text of replies even when a site uses bare divs.
+        for el in soup.select('[data-answer], [data-reply], .reply, .answer, .comment, [role="article"]'):
+            if not el.select_one('p,ul,ol,table,article,blockquote,li') and el.get_text(strip=True):
+                el.name='p'
+        body=soup.encode()
     root = soup.find("main") or soup.body or soup
     if len(root.get_text(strip=True)) > 2200 and not SHELL.search(root.get_text(" ")):
         return media, body

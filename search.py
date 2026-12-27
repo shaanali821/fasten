@@ -14,6 +14,7 @@ from bs4 import BeautifulSoup
 from freshness import recency, parse_date
 from quality import assess
 from primary import documents
+from entities import entity_sources
 from safeguards import DIRECTIVE
 from web import FetchError, fetch
 
@@ -84,7 +85,9 @@ def site_search(search_url, query, cookie=""):
         title = link.get_text(" ", strip=True)
         href = urljoin(final_url, link["href"])
         if title and link["href"] not in {"#", "/"} and href != final_url:
-            container = link.find_parent(["li", "article"]) or link
+            container = link.find_parent(["li","article"]) or link.parent
+            if container and len(container.get_text(" ",strip=True)) > 1800:
+                container = link
             stamp = container.find("time")
             published = parse_date(stamp.get("datetime") or stamp.get_text()) if stamp else None
             yield Candidate(href, title, container.get_text(" ", strip=True)[:800],
@@ -152,6 +155,7 @@ def rank(candidates, query, role=None, max_age_days=None):
         role_terms.update(terms(ROLE_CONTEXT.get(word, "")))
     cutoff = date.today() - timedelta(days=min(max_age_days, 36500)) if max_age_days else None
     scored = []
+    curated_order = all(c.url.startswith("https://en.wikipedia.org/wiki/") for c in documents) and len(documents)<=3 and not any(c.text for c in documents)
     for position, (doc, frequency) in enumerate(zip(documents, frequencies)):
         matched = query_terms & frequency.keys()
         title_matches = query_terms & set(terms(doc.title))
@@ -169,6 +173,8 @@ def rank(candidates, query, role=None, max_age_days=None):
         trust, reason = assess(doc, query)
         score = (lexical + 0.85 * len(title_matches) + 3.0 * len(role_terms & frequency.keys())
                  + 5 * trust + date_score + 1 / (position + 1))
+        if curated_order:
+            score = 20-position
         if DIRECTIVE.search(doc.text):
             score -= 30
         if query_terms & {"recall", "recalled", "recalls", "advisory", "safety"}:
@@ -232,7 +238,34 @@ def references(query):
     primary = [Candidate(url, title, date=published, trust=0.99) for title, url, published in documents(query)]
     if primary:
         return primary
+    entities = entity_sources(query)
+    if entities:
+        return [Candidate(url,name,trust=0.70) for name,url,_ in entities]
     return [Candidate(url, title, trust=0.94) for title, url in REFERENCES
             if title.lower().split()[0] in words
             or (title.startswith("AWS Lambda") and "lambda" in words)
             or (title.startswith("Google Cloud Run") and {"cloud", "run"} <= words)]
+
+
+def enrich_roles(candidates, search_url):
+    """Score opaque search results by their public text on the same site."""
+    from concurrent.futures import ThreadPoolExecutor, wait
+    from passages import get_page
+    from dataclasses import replace
+
+    def load(doc):
+        if urlsplit(doc.url).netloc != urlsplit(search_url).netloc:
+            return doc
+        try:
+            _, parts=get_page(doc.url)
+            return replace(doc, text=' '.join(p.content for p in parts[:4])[:2400])
+        except (FetchError,ValueError):
+            return doc
+    if candidates and any(re.match(r'passage\s+\d+',d.title,re.I) for d in candidates):
+        pool=ThreadPoolExecutor(5)
+        futures=[pool.submit(load,d) for d in candidates[:16]]
+        wait(futures,timeout=8)
+        pool.shutdown(wait=False,cancel_futures=True)
+        return [f.result() if f.done() and not f.cancelled() and not f.exception() else d
+                for d,f in zip(candidates,futures)]
+    return candidates

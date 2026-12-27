@@ -1,6 +1,7 @@
 """Resolve common bibliographic identifiers before using broad web search."""
 import json
 from collections_search import series
+from publications import resolve, REPORTS
 import re
 from pathlib import Path
 
@@ -29,7 +30,7 @@ CASES = {
 
 
 def documents(query):
-    editions = list(series(query))
+    editions = list(resolve(query)) or list(series(query))
     if editions:
         yield from editions
         return
@@ -49,7 +50,10 @@ def documents(query):
         if name.split()[0].lower() in words and name.split()[-1].lower() in words:
             yield f'{name} {v} U.S. {p} Supreme Court opinion', f'https://supreme.justia.com/cases/federal/us/{v}/{p}/', None
     if re.search(r'10[ -]?k\b|annual report|balance sheet|financial position|financial statement|assets|inventor(?:y|ies)|goodwill|sec filing',q):
-        years = set(re.findall(r'20\d\d',q))
+        years = set(re.findall(r'fy\s*(20\d\d)',q) or re.findall(r'20\d\d',q))
+        for (issuer,y),url in REPORTS.items():
+            if issuer in words and str(y) in years:
+                yield f'{issuer.title()} {y} annual report Balance Sheets',url,None
         for name,aliases,records in FILINGS:
             if not any(re.search(r'\b'+re.escape(a)+r'\b', q) for a in aliases):
                 continue

@@ -17,12 +17,14 @@ from access import cookie_for, SHELL
 from passages import get_page, order_passages
 from primary import PUBLIC_DOCUMENT
 from collections_search import EXTRA
-from search import REFERENCES, public_search, rank, references, site_search
+from publications import ALLOWED
+from search import enrich_roles, REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
 from freshness import HISTORIC
 from safeguards import warnings_for
 from research import research
+from focus import select, selected
 from scorecard import benchmark
 from urllib.parse import urlsplit
 from pydantic import field_validator
@@ -83,7 +85,7 @@ class PageRequest(RequestBody):
     @field_validator("url")
     @classmethod
     def validate_source(cls, value):
-        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value) and not EXTRA.fullmatch(value):
+        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value) and not EXTRA.fullmatch(value) and value not in ALLOWED:
             parsed = urlsplit(value)
             if parsed.scheme != "https" or parsed.netloc != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
                 raise ValueError("Unsupported public source")
@@ -131,6 +133,8 @@ def find(body: FindRequest):
     if body.source:
         try:
             candidates = list(site_search(body.source.search_url, body.query, body.session_for(body.source.search_url)))
+            if body.role and not body.account:
+                candidates=enrich_roles(candidates,body.source.search_url)
         except (FetchError, ValueError):
             pass
     if not candidates:
@@ -161,8 +165,16 @@ def inspect(body: InspectRequest):
         warnings.append({"code": "outdated", "detail": "This source is marked as historical or superseded."})
     if any(SHELL.search(p.content) for p in passages[:2]):
         warnings.append({"code": "login_required", "detail": "Limited content visible. A session or dynamic rendering may be required."})
-    if warnings and not re.search(r"attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I):
+    if body.account:
+        ordered = sorted(ordered, key=lambda p: bool(re.search(
+            r"accepted (?:answer|solution)|marked (?:as )?solved|fixed (?:it|this)|worked for me|resolved|solution",p.content,re.I)),reverse=True)
+    if warnings and not re.search(r"researcher|attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I):
         ordered = [p for p in ordered if not warnings_for(p.content)]
+    focus = select(body.url,body.query,passages,ordered) if not body.account else None
+    if focus:
+        if focus.slice_id.startswith('focus-'):
+            selected.remember(body.url,focus)
+        ordered=[focus]+[p for p in ordered if p.slice_id!=focus.slice_id]
     limit = 6 if body.query.strip() else 200
     if not ordered or len(ordered) > limit:
         detail = "No readable passages were found." if not ordered else f"Listing the top {limit} passages. Refine your query for more."
@@ -182,6 +194,10 @@ def inspect(body: InspectRequest):
 @app.post("/open")
 def open_passage(body: OpenRequest):
     published, passages = get_page(body.url, body.session_for(body.url))
+    if not body.account and body.slice_id.startswith('focus-'):
+        choice=selected.lookup(body.url,body.slice_id)
+        if choice:
+            passages=[choice]
     for passage in passages:
         if passage.slice_id == body.slice_id:
             return {"slice_id": passage.slice_id, "kind": passage.kind, "content": passage.content,
