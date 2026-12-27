@@ -17,12 +17,13 @@ def series(query):
         for y in (years[:1] or [date.today().year-1]):
             if ('ibm',y) in REPORTS:
                 yield f'IBM {y} Annual Report Consolidated Balance Sheet',REPORTS['ibm',y],None
+                continue
             yield f'IBM {y} annual report • Consolidated balance sheet and notes',IBM.format(y),None
         return
     if 'acl' in q.split() and re.search('proceedings|conference|papers|accepted|front matter',q):
         current = date.today().year
         previous = bool(re.search(r'previous|prior|before|preceding|second',q))
-        for y in years or [current-int(previous)]:
+        for y in years or [current-int(previous), current-int(previous)-1]:
             yield f'ACL {y} main conference proceedings front matter', ACL.format(y),None
         return
     if 'postgres' in q and re.search('precision|numeric|real|types',q):
