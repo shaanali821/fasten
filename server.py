@@ -17,6 +17,7 @@ from passages import get_page, order_passages
 from search import REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
+from freshness import HISTORIC
 from safeguards import warnings_for
 from scorecard import benchmark
 from urllib.parse import urlsplit
@@ -151,6 +152,8 @@ def inspect(body: InspectRequest):
         raise
     ordered = order_passages(passages, body.query)
     warnings = next((w for p in passages if (w := warnings_for(p.content))), [])
+    if ordered and HISTORIC.search(ordered[0].title):
+        warnings.append({"code": "outdated", "detail": "This source is marked as historical or superseded."})
     if any(SHELL.search(p.content) for p in passages[:2]):
         warnings.append({"code": "login_required", "detail": "Limited content visible. A session or dynamic rendering may be required."})
     if not ordered or len(ordered) > 200:
