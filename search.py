@@ -166,6 +166,9 @@ def rank(candidates, query, role=None, max_age_days=None):
         score = (lexical + 0.85 * len(title_matches) + 1.4 * len(role_terms & frequency.keys())
                  + 5 * trust + date_score + 1 / (position + 1))
         why = f"Matches {', '.join(sorted(matched))}." if matched else "Returned by the search source."
+        relevant = sorted(role_terms & frequency.keys())
+        if relevant:
+            why = f"{role} · {', '.join(relevant[:4])}. {why}"
         if reason:
             why = f"{reason}. {why}"
         scored.append((score, {
@@ -177,14 +180,30 @@ def rank(candidates, query, role=None, max_age_days=None):
 
 
 ROLE_CONTEXT = {
+    "relief": "emergency relief disaster humanitarian food aid response evacuation",
+    "festival": "event catering outdoor festival crowd vendors concession",
+    "course": "classes education cooking community lessons training",
     "sales": "pricing price plans billing customer subscription fees costs",
-    "finance": "price pricing plan cost limits charges billing fees",
-    "engineering": "API docs developer requests rate limits SDK authentication",
-    "security": "security compliance incident audit encryption authentication vulnerabilities",
+    "finance": "price pricing plan cost charges billing fees monthly allowance budget",
+    "engineering": "API developer requests rate limits quotas memory SDK CPU runtime allocation",
+    "security": "security compliance incident audit encryption authentication vulnerabilities isolation keys secrets",
 }
 
 # Public sources with stable canonical documentation URLs.
 REFERENCES = [
+    ("AWS Lambda pricing", "https://aws.amazon.com/lambda/pricing/"),
+    ("AWS Lambda service quotas and memory", "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"),
+    ("AWS Lambda encryption keys and security", "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html"),
+    ("Google Cloud Run pricing", "https://cloud.google.com/run/pricing"),
+    ("Google Cloud Run memory limits", "https://cloud.google.com/run/docs/configuring/services/memory-limits"),
+    ("Google Cloud Run security and isolation", "https://cloud.google.com/run/docs/securing/security"),
+    ("PostgreSQL numeric data types", "https://www.postgresql.org/docs/current/datatype-numeric.html"),
+    ("IANA HTTP status codes", "https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml"),
+    ("IANA character sets", "https://www.iana.org/assignments/character-sets/character-sets.xhtml"),
+    ("Go release history", "https://go.dev/doc/devel/release"),
+    ("Django release notes", "https://docs.djangoproject.com/en/stable/releases/"),
+    ("SQLite release history", "https://sqlite.org/changes.html"),
+    ("Ruby releases", "https://www.ruby-lang.org/en/downloads/releases/"),
     ("Slack pricing and plans", "https://slack.com/pricing"),
     ("Slack security and compliance", "https://slack.com/trust/security"),
     ("Slack Web API rate limits", "https://docs.slack.dev/apis/web-api/rate-limits/"),
@@ -200,4 +219,6 @@ REFERENCES = [
 def references(query):
     words = set(terms(query))
     return [Candidate(url, title, trust=0.94) for title, url in REFERENCES
-            if title.lower().split()[0] in words]
+            if title.lower().split()[0] in words
+            or (title.startswith("AWS Lambda") and "lambda" in words)
+            or (title.startswith("Google Cloud Run") and {"cloud", "run"} <= words)]
