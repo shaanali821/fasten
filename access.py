@@ -1,5 +1,6 @@
 """Read explicit page data, without executing untrusted scripts."""
 import json
+from library_index import read_mirror
 import re
 from urllib.parse import urljoin, urlsplit
 
@@ -40,6 +41,10 @@ def json_text(value, depth=0):
 
 
 def read_page(url, cookie=""):
+    if not cookie:
+        mirrored = read_mirror(url)
+        if mirrored:
+            return mirrored
     options = {"headers": {"Cookie": cookie}} if cookie else {}
     if url.startswith("https://www.sec.gov/Archives/edgar/data/"):
         options["max_bytes"] = 16_000_000

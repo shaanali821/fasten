@@ -1,5 +1,6 @@
 """Resolve common bibliographic identifiers before using broad web search."""
 import json
+from collections_search import series
 import re
 from pathlib import Path
 
@@ -28,6 +29,10 @@ CASES = {
 
 
 def documents(query):
+    editions = list(series(query))
+    if editions:
+        yield from editions
+        return
     q = query.lower()
     words = set(re.findall(r'[a-z0-9]+', q))
     for n in re.findall(r'\brfc[ -]?(\d{1,5})\b', q)[:4]:

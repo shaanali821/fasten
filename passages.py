@@ -16,6 +16,7 @@ from web import FetchError
 from access import read_page
 from primary import PUBLIC_DOCUMENT
 from documents_html import published_html
+from encyclopedia import article
 
 
 @dataclass(frozen=True)
@@ -87,7 +88,9 @@ page_cache = ReadCache()
 
 
 def parse_page(media, body, url=""):
-    if PUBLIC_DOCUMENT.fullmatch(url) and "html" in media and "peps.python.org" not in url:
+    if url.startswith("https://en.wikipedia.org/wiki/") and "html" in media:
+        published, chunks = None, list(article(body))
+    elif PUBLIC_DOCUMENT.fullmatch(url) and "html" in media and "peps.python.org" not in url:
         published, chunks = None, published_html(url, body)
     else:
         _, published, chunks = extract(body, media)
@@ -133,6 +136,11 @@ def order_passages(passages, query):
         relevance = recency(query, passage.title, None) + body_hits
         if passage.kind == 'table' and re.match(r'(?:consolidated )?(?:balance sheets?|(?:statements? of )?financial position)\s*(?:·|$)',passage.title,re.I):
             relevance += 15 if data_query or query_terms & {"inventories","inventory","goodwill","equipment","taxes","liabilities","cash"} else 0
+        if passage.kind == 'table':
+            if query_terms & {"goals","standings","gf","ga","tournament"} and "final result" in passage.content.lower():
+                relevance += 18
+            if query_terms & {"medals","medal","gold","silver","bronze"} and "bronze" in passage.content.lower():
+                relevance += 10
         if not label:
             relevance += 0.8 * title_hits
             if re.match(r'consolidated (balance sheet|statements? of financial position)',passage.title,re.I) and body_hits:
