@@ -1,9 +1,8 @@
 import hashlib
 import re
 import textwrap
-import time
 from dataclasses import dataclass
-from functools import lru_cache
+from caching import ReadCache
 
 from bs4 import BeautifulSoup
 
@@ -80,9 +79,7 @@ def extract(body, media):
     return page_title, published, chunks
 
 
-@lru_cache(maxsize=32)
-def load_page(url, cache_window):
-    return parse_page(*read_page(url))
+page_cache = ReadCache()
 
 
 def parse_page(media, body):
@@ -106,7 +103,7 @@ def parse_page(media, body):
 def get_page(url, cookie=""):
     if cookie:
         return parse_page(*read_page(url, cookie))
-    return load_page(url, int(time.monotonic() // 300))
+    return page_cache.get(url, lambda: parse_page(*read_page(url)))
 
 
 def order_passages(passages, query):
