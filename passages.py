@@ -19,7 +19,8 @@ from documents_html import published_html
 from encyclopedia import article
 from publications import CORNELL
 import laureates
-from source_extract import TECH, technical, release_page, RELEASE_DATES
+from source_extract import TECH, technical, release_page
+from publications import RELEASE_DATES
 
 
 @dataclass(frozen=True)
@@ -30,20 +31,33 @@ class Passage:
     content: str
 
     def outline(self):
-        return {"slice_id": self.slice_id, "kind": self.kind, "title": self.title,
-                "tokens": len(re.findall(r"\w+|[^\w\s]", self.content))}
+        return {
+            "slice_id": self.slice_id,
+            "kind": self.kind,
+            "title": self.title,
+            "tokens": len(re.findall(r"\w+|[^\w\s]", self.content)),
+        }
 
 
 def extract(body, media):
     if media == "application/pdf" or body.startswith(b"%PDF-"):
         return pdf_sections(body)
     if media == "text/plain":
-        return "Document", None, [("section", "Document", chunk) for chunk in textwrap.wrap(body.decode("utf-8", "replace"), 3600)]
+        return (
+            "Document",
+            None,
+            [
+                ("section", "Document", chunk)
+                for chunk in textwrap.wrap(body.decode("utf-8", "replace"), 3600)
+            ],
+        )
     if media not in {"text/html", "application/xhtml+xml"}:
         raise FetchError("unsupported", "This version reads HTML and plain text.")
     soup = BeautifulSoup(body, "lxml")
     page_title = soup.title.get_text(" ", strip=True) if soup.title else "Document"
-    stamp = soup.select_one('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')
+    stamp = soup.select_one(
+        'meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]'
+    )
     published = iso_date(stamp.get("content")) if stamp else None
     if not published:
         stamp = soup.select_one('time[datetime], meta[property="article:modified_time"]')
@@ -51,7 +65,9 @@ def extract(body, media):
             parsed = parse_date(stamp.get("datetime") or stamp.get("content"))
             published = parsed.isoformat() if parsed else None
     root = soup.find(id="mw-content-text") or soup.find("main") or soup.body or soup
-    for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true], [role=navigation], .navbox, .sidebar, .mw-editsection, .mw-portlet, .metadata, .hatnote, sup.reference"):
+    for element in root.select(
+        "nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true], [role=navigation], .navbox, .sidebar, .mw-editsection, .mw-portlet, .metadata, .hatnote, sup.reference"
+    ):
         element.decompose()
 
     for element in root.find_all(style=HIDDEN):
@@ -83,7 +99,9 @@ def extract(body, media):
                 buffer.append(value)
     flush()
     if not any(kind != "chart" for kind, _, _ in chunks):
-        chunks.extend(("section", page_title, chunk) for chunk in textwrap.wrap(root.get_text(" ", strip=True), 3600))
+        chunks.extend(
+            ("section", page_title, chunk) for chunk in textwrap.wrap(root.get_text(" ", strip=True), 3600)
+        )
     return page_title, published, chunks
 
 
@@ -91,17 +109,25 @@ page_cache = ReadCache()
 
 
 def parse_page(media, body, url=""):
-    if url==laureates.URL and body.startswith(b'prize_year,'):
-        published, chunks = None,list(laureates.records(body))
+    if url == laureates.URL and body.startswith(b"prize_year,"):
+        published, chunks = None, list(laureates.records(body))
     elif url in RELEASE_DATES and "html" in media:
-        published, chunks = RELEASE_DATES[url], list(release_page(url,body))
+        published, chunks = RELEASE_DATES[url], list(release_page(url, body))
     elif url.startswith(TECH) and "html" in media:
-        published, chunks = None,list(technical(url,body))
+        published, chunks = None, list(technical(url, body))
         if not chunks:
-            _, published, chunks = extract(body,media)
+            _, published, chunks = extract(body, media)
     elif url.startswith("https://en.wikipedia.org/wiki/") and "html" in media:
         published, chunks = None, list(article(body))
-    elif (PUBLIC_DOCUMENT.fullmatch(url) or CORNELL.fullmatch(url) or url.startswith(('https://law.justia.com/', 'https://www.microsoft.com/investor/'))) and "html" in media and "peps.python.org" not in url:
+    elif (
+        (
+            PUBLIC_DOCUMENT.fullmatch(url)
+            or CORNELL.fullmatch(url)
+            or url.startswith(("https://law.justia.com/", "https://www.microsoft.com/investor/"))
+        )
+        and "html" in media
+        and "peps.python.org" not in url
+    ):
         published, chunks = None, published_html(url, body)
     else:
         _, published, chunks = extract(body, media)
@@ -129,12 +155,24 @@ def get_page(url, cookie=""):
 
 def order_passages(passages, query):
     query_terms = set(terms(query))
-    data_query = query_terms & {"table", "column", "row", "balance", "medal", "assets", "chart", "figure", "graph"}
+    data_query = query_terms & {
+        "table",
+        "column",
+        "row",
+        "balance",
+        "medal",
+        "assets",
+        "chart",
+        "figure",
+        "graph",
+    }
 
-    matches = {p.slice_id: (query_terms.intersection(terms(p.content)),
-                            query_terms.intersection(terms(p.title))) for p in passages}
-    freq = Counter(w for body,heading in matches.values() for w in body | heading)
-    weights = {w: 1 + math.log((len(passages)+1)/(count+1)) for w,count in freq.items()}
+    matches = {
+        p.slice_id: (query_terms.intersection(terms(p.content)), query_terms.intersection(terms(p.title)))
+        for p in passages
+    }
+    freq = Counter(w for body, heading in matches.values() for w in body | heading)
+    weights = {w: 1 + math.log((len(passages) + 1) / (count + 1)) for w, count in freq.items()}
 
     def score(passage):
         body, heading = matches[passage.slice_id]
@@ -142,22 +180,53 @@ def order_passages(passages, query):
         title_hits = sum(weights[w] for w in heading)
         # An image caption repeated as its own heading is a single signal.
         # Keep actual chart values and explicitly requested images discoverable.
-        label = (passage.kind == "chart" and passage.content.strip() == passage.title.strip()
-                 and not query_terms.intersection({"image", "figure", "chart", "graph", "photo", "caption", "diagram"}))
+        label = (
+            passage.kind == "chart"
+            and passage.content.strip() == passage.title.strip()
+            and not query_terms.intersection(
+                {"image", "figure", "chart", "graph", "photo", "caption", "diagram"}
+            )
+        )
         relevance = recency(query, passage.title, None) + body_hits
-        if passage.kind == 'table' and re.match(r'(?:consolidated )?(?:balance sheets?|(?:statements? of )?financial position)\s*(?:·|$)',passage.title,re.I):
-            relevance += 15 if data_query or query_terms & {"inventories","inventory","goodwill","equipment","taxes","liabilities","cash"} else 0
-        if passage.kind == 'table':
-            if query_terms & {"goals","standings","gf","ga","tournament"} and "final result" in passage.content.lower():
+        if passage.kind == "table" and re.match(
+            r"(?:consolidated )?(?:balance sheets?|(?:statements? of )?financial position)\s*(?:·|$)",
+            passage.title,
+            re.I,
+        ):
+            relevance += (
+                15
+                if data_query
+                or query_terms
+                & {"inventories", "inventory", "goodwill", "equipment", "taxes", "liabilities", "cash"}
+                else 0
+            )
+        if passage.kind == "table":
+            if (
+                query_terms & {"goals", "standings", "gf", "ga", "tournament"}
+                and "final result" in passage.content.lower()
+            ):
                 relevance += 18
-            if query_terms & {"medals","medal","gold","silver","bronze"} and "bronze" in passage.content.lower():
+            if (
+                query_terms & {"medals", "medal", "gold", "silver", "bronze"}
+                and "bronze" in passage.content.lower()
+            ):
                 relevance += 10
         if not label:
             relevance += 0.8 * title_hits
-            if re.match(r'consolidated (balance sheet|statements? of financial position)',passage.title,re.I) and body_hits:
+            if (
+                re.match(
+                    r"consolidated (balance sheet|statements? of financial position)", passage.title, re.I
+                )
+                and body_hits
+            ):
                 relevance += 4
             if data_query and passage.kind != "section":
                 relevance += 2
-        return (not DIRECTIVE.search(passage.content), relevance, passage.kind == "section", len(passage.content) >= 100)
+        return (
+            not DIRECTIVE.search(passage.content),
+            relevance,
+            passage.kind == "section",
+            len(passage.content) >= 100,
+        )
 
     return sorted(passages, reverse=True, key=score)

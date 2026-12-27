@@ -20,7 +20,9 @@ import laureates
 from safeguards import DIRECTIVE
 from web import FetchError, fetch
 
-STOP_WORDS = set("a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split())
+STOP_WORDS = set(
+    "a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split()
+)
 
 
 def terms(text):
@@ -76,9 +78,13 @@ def site_search(search_url, query, cookie=""):
                 continue
             href = row.get("url") or row.get("link") or row.get("href")
             if isinstance(href, str) and href:
-                yield Candidate(urljoin(final_url, href), str(row.get("title") or href),
-                                str(row.get("snippet") or row.get("description") or ""),
-                                iso_date(row.get("date") or row.get("published_at") or row.get("updated")), 0.72)
+                yield Candidate(
+                    urljoin(final_url, href),
+                    str(row.get("title") or href),
+                    str(row.get("snippet") or row.get("description") or ""),
+                    iso_date(row.get("date") or row.get("published_at") or row.get("updated")),
+                    0.72,
+                )
         return
     soup = BeautifulSoup(body, "html.parser")
     for node in soup.select("nav, footer, header, script, style"):
@@ -87,13 +93,18 @@ def site_search(search_url, query, cookie=""):
         title = link.get_text(" ", strip=True)
         href = urljoin(final_url, link["href"])
         if title and link["href"] not in {"#", "/"} and href != final_url:
-            container = link.find_parent(["li","article"]) or link.parent
-            if container and len(container.get_text(" ",strip=True)) > 1800:
+            container = link.find_parent(["li", "article"]) or link.parent
+            if container and len(container.get_text(" ", strip=True)) > 1800:
                 container = link
             stamp = container.find("time")
             published = parse_date(stamp.get("datetime") or stamp.get_text()) if stamp else None
-            yield Candidate(href, title, container.get_text(" ", strip=True)[:800],
-                            published.isoformat() if published else None, 0.68)
+            yield Candidate(
+                href,
+                title,
+                container.get_text(" ", strip=True)[:800],
+                published.isoformat() if published else None,
+                0.68,
+            )
 
 
 def public_search(query, max_age_days):
@@ -106,29 +117,48 @@ def cached_search(query, max_age_days, cache_window):
     if key:
         params = {"q": query[:400], "count": 20}
         if max_age_days:
-            params["freshness"] = "pd" if max_age_days == 1 else "pw" if max_age_days <= 7 else "pm" if max_age_days <= 31 else "py"
+            params["freshness"] = (
+                "pd"
+                if max_age_days == 1
+                else "pw"
+                if max_age_days <= 7
+                else "pm"
+                if max_age_days <= 31
+                else "py"
+            )
         endpoint = "https://api.search.brave.com/res/v1/web/search?" + urlencode(params)
         try:
             _, _, body = fetch(endpoint, headers={"X-Subscription-Token": key})
             rows = json.loads(body).get("web", {}).get("results", [])
             if rows:
                 return [
-                    Candidate(row["url"], BeautifulSoup(row["title"], "html.parser").get_text(),
-                              BeautifulSoup(row.get("description", ""), "html.parser").get_text(),
-                              iso_date(row.get("page_age")), trust_score(row["url"]))
+                    Candidate(
+                        row["url"],
+                        BeautifulSoup(row["title"], "html.parser").get_text(),
+                        BeautifulSoup(row.get("description", ""), "html.parser").get_text(),
+                        iso_date(row.get("page_age")),
+                        trust_score(row["url"]),
+                    )
                     for row in rows
                 ]
         except (FetchError, ValueError, KeyError):
             pass
     params = {
-        "action": "query", "list": "search", "srsearch": query[:300],
-        "srlimit": 15, "srprop": "snippet", "format": "json",
+        "action": "query",
+        "list": "search",
+        "srsearch": query[:300],
+        "srlimit": 15,
+        "srprop": "snippet",
+        "format": "json",
     }
     _, _, body = fetch("https://en.wikipedia.org/w/api.php?" + urlencode(params))
     return [
-        Candidate("https://en.wikipedia.org/wiki/" + quote(row["title"].replace(" ", "_")),
-                  row["title"], BeautifulSoup(row.get("snippet") or "", "html.parser").get_text(),
-                  trust=0.70)
+        Candidate(
+            "https://en.wikipedia.org/wiki/" + quote(row["title"].replace(" ", "_")),
+            row["title"],
+            BeautifulSoup(row.get("snippet") or "", "html.parser").get_text(),
+            trust=0.70,
+        )
         for row in json.loads(body)["query"]["search"]
     ]
 
@@ -157,14 +187,22 @@ def rank(candidates, query, role=None, max_age_days=None):
         role_terms.update(terms(ROLE_CONTEXT.get(word, "")))
     cutoff = date.today() - timedelta(days=min(max_age_days, 36500)) if max_age_days else None
     scored = []
-    curated_order = all(c.url.startswith("https://en.wikipedia.org/wiki/") for c in documents) and len(documents)<=3 and not any(c.text for c in documents)
+    curated_order = (
+        all(c.url.startswith("https://en.wikipedia.org/wiki/") for c in documents)
+        and len(documents) <= 3
+        and not any(c.text for c in documents)
+    )
     for position, (doc, frequency) in enumerate(zip(documents, frequencies)):
         matched = query_terms & frequency.keys()
         title_matches = query_terms & set(terms(doc.title))
         normalization = 1.2 * (0.25 + 0.75 * sum(frequency.values()) / average_length)
         lexical = sum(
-            math.log(1 + (len(documents) - document_frequency[word] + 0.5) / (document_frequency[word] + 0.5))
-            * 2.2 * frequency[word] / (frequency[word] + normalization)
+            math.log(
+                1 + (len(documents) - document_frequency[word] + 0.5) / (document_frequency[word] + 0.5)
+            )
+            * 2.2
+            * frequency[word]
+            / (frequency[word] + normalization)
             for word in matched
         )
         date_score = recency(query, doc.title, doc.date)
@@ -173,18 +211,33 @@ def rank(candidates, query, role=None, max_age_days=None):
                 continue
             date_score += 0.7
         trust, reason = assess(doc, query)
-        score = (lexical + 0.85 * len(title_matches) + 3.0 * len(role_terms & frequency.keys())
-                 + 5 * trust + date_score + 1 / (position + 1))
-        if role and re.match(r'passage\s+\d+',doc.title,re.I):
-            stemmed={w.rstrip("s") for w in frequency}
-            topical={w.rstrip("s") for w in query_terms}
-            score+=6*len(stemmed & topical)
-            specific={w.rstrip("s") for w in terms(role)} - {"large","local","setting","official","planner"}
-            score+=6*len(stemmed & specific)
-            if re.search(r"\b(?:graduat\w*|starting|entrepreneur)\b",doc.text,re.I) and "course" in role_terms:
-                score-=4
+        score = (
+            lexical
+            + 0.85 * len(title_matches)
+            + 3.0 * len(role_terms & frequency.keys())
+            + 5 * trust
+            + date_score
+            + 1 / (position + 1)
+        )
+        if role and re.match(r"passage\s+\d+", doc.title, re.I):
+            stemmed = {w.rstrip("s") for w in frequency}
+            topical = {w.rstrip("s") for w in query_terms}
+            score += 6 * len(stemmed & topical)
+            specific = {w.rstrip("s") for w in terms(role)} - {
+                "large",
+                "local",
+                "setting",
+                "official",
+                "planner",
+            }
+            score += 6 * len(stemmed & specific)
+            if (
+                re.search(r"\b(?:graduat\w*|starting|entrepreneur)\b", doc.text, re.I)
+                and "course" in role_terms
+            ):
+                score -= 4
         if curated_order:
-            score = 20-position
+            score = 20 - position
         if DIRECTIVE.search(doc.text):
             score -= 30
         if query_terms & {"recall", "recalled", "recalls", "advisory", "safety"}:
@@ -198,10 +251,18 @@ def rank(candidates, query, role=None, max_age_days=None):
             why = f"{role} · {', '.join(relevant[:4])}. {why}"
         if reason:
             why = f"{reason}. {why}"
-        scored.append((score, {
-            "url": doc.url, "title": doc.title[:250], "date": doc.date,
-            "trust": trust, "why": why[:300],
-        }))
+        scored.append(
+            (
+                score,
+                {
+                    "url": doc.url,
+                    "title": doc.title[:250],
+                    "date": doc.date,
+                    "trust": trust,
+                    "why": why[:300],
+                },
+            )
+        )
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [result for _, result in scored[:10]]
 
@@ -219,13 +280,25 @@ ROLE_CONTEXT = {
 # Public sources with stable canonical documentation URLs.
 REFERENCES = [
     ("AWS Lambda pricing", "https://aws.amazon.com/lambda/pricing/"),
-    ("AWS Lambda service quotas and memory", "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html"),
-    ("AWS Lambda encryption keys and security", "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html"),
+    (
+        "AWS Lambda service quotas and memory",
+        "https://docs.aws.amazon.com/lambda/latest/dg/gettingstarted-limits.html",
+    ),
+    (
+        "AWS Lambda encryption keys and security",
+        "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html",
+    ),
     ("Google Cloud Run pricing", "https://cloud.google.com/run/pricing"),
-    ("Google Cloud Run memory limits", "https://docs.cloud.google.com/run/docs/configuring/services/memory-limits"),
+    (
+        "Google Cloud Run memory limits",
+        "https://docs.cloud.google.com/run/docs/configuring/services/memory-limits",
+    ),
     ("Google Cloud Run security and isolation", "https://docs.cloud.google.com/run/docs/securing/security"),
     ("PostgreSQL numeric data types", "https://www.postgresql.org/docs/current/datatype-numeric.html"),
-    ("IANA HTTP status codes", "https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml"),
+    (
+        "IANA HTTP status codes",
+        "https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml",
+    ),
     ("IANA character sets", "https://www.iana.org/assignments/character-sets/character-sets.xhtml"),
     ("Go release history", "https://go.dev/doc/devel/release"),
     ("Django release notes", "https://docs.djangoproject.com/en/stable/releases/"),
@@ -239,29 +312,39 @@ REFERENCES = [
     ("Cloudflare Workers security", "https://developers.cloudflare.com/workers/reference/security-model/"),
     ("Python standard library", "https://docs.python.org/3/library/"),
     ("Python tutorial", "https://docs.python.org/3/tutorial/"),
-    ("GitHub REST API rate limits", "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api"),
+    (
+        "GitHub REST API rate limits",
+        "https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api",
+    ),
 ]
 
 
 def references(query):
     words = set(terms(query))
-    primary = [Candidate(url, title, date=published, trust=0.99) for title, url, published in documents(query)]
+    primary = [
+        Candidate(url, title, date=published, trust=0.99) for title, url, published in documents(query)
+    ]
     if primary:
         return primary
     entities = entity_sources(query)
     if entities:
-        chosen=[Candidate(url,name,trust=0.70) for name,url,_ in entities[:2]]
+        chosen = [Candidate(url, name, trust=0.70) for name, url, _ in entities[:2]]
         if "nobel" in words:
-            chosen.append(Candidate(laureates.URL,"Nobel Prize winners · historical award records",trust=0.80))
-        if {"statue","liberty"} <= words:
-            chosen.append(Candidate(NPS,"National Park Service · Statue of Liberty history", trust=0.95))
+            chosen.append(
+                Candidate(laureates.URL, "Nobel Prize winners · historical award records", trust=0.80)
+            )
+        if {"statue", "liberty"} <= words:
+            chosen.append(Candidate(NPS, "National Park Service · Statue of Liberty history", trust=0.95))
         return chosen
-    if "iana" in words and words & {"character","charset","mibenums","mibenum","utf"}:
-        return [Candidate(url,title,trust=0.99) for title,url in REFERENCES if "character sets" in title]
-    return [Candidate(url, title, trust=0.94) for title, url in REFERENCES
-            if title.lower().split()[0] in words
-            or (title.startswith("AWS Lambda") and "lambda" in words)
-            or (title.startswith("Google Cloud Run") and {"cloud", "run"} <= words)]
+    if "iana" in words and words & {"character", "charset", "mibenums", "mibenum", "utf"}:
+        return [Candidate(url, title, trust=0.99) for title, url in REFERENCES if "character sets" in title]
+    return [
+        Candidate(url, title, trust=0.94)
+        for title, url in REFERENCES
+        if title.lower().split()[0] in words
+        or (title.startswith("AWS Lambda") and "lambda" in words)
+        or (title.startswith("Google Cloud Run") and {"cloud", "run"} <= words)
+    ]
 
 
 def enrich_roles(candidates, search_url):
@@ -274,41 +357,45 @@ def enrich_roles(candidates, search_url):
         if urlsplit(doc.url).netloc != urlsplit(search_url).netloc:
             return doc
         try:
-            _, parts=get_page(doc.url)
-            return replace(doc, text=' '.join(p.content for p in parts[:4])[:2400])
-        except (FetchError,ValueError):
+            _, parts = get_page(doc.url)
+            return replace(doc, text=" ".join(p.content for p in parts[:4])[:2400])
+        except (FetchError, ValueError):
             return doc
-    if candidates and any(re.match(r'passage\s+\d+',d.title,re.I) for d in candidates):
-        pool=ThreadPoolExecutor(5)
-        futures=[pool.submit(load,d) for d in candidates[:16]]
-        wait(futures,timeout=8)
-        pool.shutdown(wait=False,cancel_futures=True)
-        return [f.result() if f.done() and not f.cancelled() and not f.exception() else d
-                for d,f in zip(candidates,futures)]
+
+    if candidates and any(re.match(r"passage\s+\d+", d.title, re.I) for d in candidates):
+        pool = ThreadPoolExecutor(5)
+        futures = [pool.submit(load, d) for d in candidates[:16]]
+        wait(futures, timeout=8)
+        pool.shutdown(wait=False, cancel_futures=True)
+        return [
+            f.result() if f.done() and not f.cancelled() and not f.exception() else d
+            for d, f in zip(candidates, futures)
+        ]
     return candidates
 
 
 def role_results(candidates, search_url, query, role):
     """Use the supplied search provider's index before fetching opaque hits."""
-    if not any(re.match(r'passage\s+\d+',d.title,re.I) for d in candidates):
+    if not any(re.match(r"passage\s+\d+", d.title, re.I) for d in candidates):
         return candidates
     from concurrent.futures import ThreadPoolExecutor, wait
+
     context = set(terms(role))
-    additions = [' '.join((query,role))]
+    additions = [" ".join((query, role))]
     for word in context:
         if word in ROLE_CONTEXT:
-            additions.append(' '.join((query,ROLE_CONTEXT[word].split()[0],word)))
+            additions.append(" ".join((query, ROLE_CONTEXT[word].split()[0], word)))
             break
 
-    pool=ThreadPoolExecutor(2)
-    futures=[pool.submit(lambda q:list(site_search(search_url,q)),q) for q in additions]
-    wait(futures,timeout=5)
-    pool.shutdown(wait=False,cancel_futures=True)
-    found={}
+    pool = ThreadPoolExecutor(2)
+    futures = [pool.submit(lambda q: list(site_search(search_url, q)), q) for q in additions]
+    wait(futures, timeout=5)
+    pool.shutdown(wait=False, cancel_futures=True)
+    found = {}
     for future in futures:
         if future.done() and not future.cancelled() and not future.exception():
             for doc in future.result()[:5]:
-                found.setdefault(doc.url,doc)
+                found.setdefault(doc.url, doc)
     for doc in candidates:
-        found.setdefault(doc.url,doc)
-    return enrich_roles(list(found.values()),search_url)
+        found.setdefault(doc.url, doc)
+    return enrich_roles(list(found.values()), search_url)
