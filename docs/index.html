@@ -4,18 +4,18 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0d0e10">
-<title>Fasten · Evidence search</title>
-<link rel="stylesheet" href="style.css?v=blocker2">
-<script defer src="app.js?v=blocker2"></script>
+<title>Fasten Lab · Evidence search</title>
+<link rel="stylesheet" href="style.css?v=integrated1">
+<script defer src="app.js?v=integrated1"></script>
 </head>
 <body>
 <header><div class="bar">
 <a class="brand" href="#combined"><i></i>Fasten</a>
-<span class="subtitle">Search &amp; evidence tools</span>
+<span class="subtitle">Integration preview</span>
 <span id="health">Checking API…</span>
 </div>
 <nav aria-label="Tools"><a href="#combined">Search</a>
-<a href="#extract">Snippet extractor</a><a href="#verify">Citation verifier</a><a href="#benchmark">Live benchmark</a><a href="#api">MCP &amp; API</a>
+<a href="#extract">Snippet extractor</a><a href="#verify">Citation verifier</a><a href="#compare">Compare <span id="sourceCount">0</span></a><a href="#benchmark">Live benchmark</a><a href="#api">MCP &amp; API</a>
 </nav></header>
 <main>
 <section id="benchmark" hidden>
@@ -55,25 +55,36 @@ The Pro plan includes 15 seats.</textarea></label>
 <div class="hero">
 <canvas id="waves" aria-hidden="true"></canvas>
 <h1>Find the <em>evidence.</em></h1>
-<p>Search sources, read the relevant passages and check a claim.</p>
+<p>Search by role, inspect passages and compare evidence across sources.</p>
 </div>
 <form class="filters" id="searchForm">
 <input type="search" required maxlength="240" placeholder="Search a topic or question…" aria-label="Query">
-<select id="role" aria-label="Role"><option value="">All roles</option><option>Sales</option><option>Security</option><option>Engineering</option><option>Finance</option></select>
+<select id="role" aria-label="Role"><option value="">All roles</option><option>Sales</option><option>Security</option><option>Engineering</option><option>Finance</option><option>Disaster relief</option><option>Festival planner</option><option>Community course</option></select>
 <select id="age" aria-label="Publication age"><option value="">Any date</option><option value="7">Past week</option><option value="30">Past month</option><option value="365">Past year</option></select>
 <button class="primary">Search</button></form>
-<div id="examples"><button>Slack</button><button>Cloudflare Workers</button><button>Machine learning</button><button>Solar eclipse</button></div>
+<div id="examples"><button>Slack</button><button>Cloudflare Workers</button><button>AWS Lambda</button><button>Machine learning</button><button>Solar eclipse</button></div>
 <div class="shortcuts">
 <a href="#extract"><b aria-hidden="true">“</b><div><h2>Extract a snippet</h2><p>Paste a document and find the lines that answer your question.</p></div><span>→</span></a>
 <a href="#verify"><b aria-hidden="true">✓</b><div><h2>Verify a citation</h2><p>Check a claim or an exact quote against the original text.</p></div><span>→</span></a>
 </div>
 <div id="status" role="status"></div><div id="results"></div>
 </section>
+<section id="compare" hidden>
+<h1>Compare sources</h1>
+<p>Choose two to four results across searches. Fasten shows the closest passage from each source and the terms they share.</p>
+<div id="sourceList"></div>
+<form id="comparison">
+<label>Research question<input type="text" maxlength="1500" required placeholder="Which services mention memory limits?"></label>
+<div class="actions"><button class="primary" id="compareButton" disabled>Compare evidence</button><a href="#combined">Find another source →</a><button type="button" id="clearSources">Clear</button></div>
+</form>
+<div id="comparisonResult" aria-live="polite"></div>
+</section>
 <section id="api" hidden>
 <h1>MCP &amp; API</h1><p>Connect a local agent or try the hosted HTTP endpoints.</p>
 <div class="panel"><h2>HTTP API</h2><p>POST JSON to the following endpoints.</p>
 <pre>/find      /inspect      /open
-/extract   /verify       /benchmark</pre>
+/extract   /verify       /benchmark
+/research  /citation-source</pre>
 <a id="docs" target="_blank" rel="noopener">Open interactive API docs →</a></div>
 <div class="panel"><h2>Local MCP server</h2><p>From the repository, install the dependencies and start the stdio server.</p>
 <pre>python -m pip install -r requirements.txt "mcp&gt;=1.12,&lt;2"

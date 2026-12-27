@@ -1,6 +1,8 @@
 services:
   - type: web
-    name: fasten-search
+    name: fasten-all-blockers
+    branch: integration/all-blockers
+    autoDeploy: false
     runtime: python
     plan: free
     region: singapore

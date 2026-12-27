@@ -133,3 +133,16 @@ body{overflow-x:clip}
 #verdict blockquote{border-left:3px solid var(--orange);margin:12px 0;padding:10px 14px;background:#0d0e10;white-space:pre-wrap}
 #verdict hr{border:0;border-top:1px solid var(--line);margin:20px 0}
 #exampleAudit{margin-top:10px}
+#sourceCount{color:var(--orange);font:12px var(--mono)}
+#sourceList,.actions,.selection,#comparisonResult{margin:20px 0}
+.selection,.actions{display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+.selection{justify-content:space-between;background:#191a1e;border:1px solid var(--line);border-radius:8px;padding:14px}
+.selection a{overflow-wrap:anywhere;flex:1;min-width:160px}
+article small{display:block;margin-bottom:10px}
+article button[aria-pressed=true]{border-color:var(--orange);color:var(--orange)}
+article .notice{padding:12px;color:#ffbb8d;background:#382419;border-radius:6px}
+article .dataTable{font:14px/1.65 var(--mono);overflow:auto;white-space:pre;padding:12px;background:#101113}
+article blockquote{margin:16px 0;padding-left:16px;border-left:2px solid var(--orange);overflow-wrap:anywhere}
+article,article p,#comparisonResult{overflow-wrap:anywhere}
+#compare input{width:100%}
+@media(max-width:650px){nav{gap:0 12px}article button{margin:5px 4px 5px 0}}

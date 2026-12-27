@@ -1,6 +1,6 @@
-# Produck Track 1 search engine
+# Fasten Lab · Search for Agents
 
-A local Python API for the Hack the Flame **Search for Agents** challenge. The first milestone is discovery and ranking. A consuming agent can also inspect a result and retrieve one passage at a time.
+A local Python API for the Hack the Flame **Search for Agents** challenge. The integration branch combines all ten blocker categories. A consuming agent can also inspect a result and retrieve one passage at a time.
 
 ## Set up
 
@@ -28,7 +28,7 @@ Use a returned URL in `POST /inspect` along with the query. Then pass that URL a
 - **Rank** combines BM25 with title matches, provider order, role terms, publication date when known, and simple domain signals. The `trust` field is a heuristic.
 - **Inspect and open** turn HTML headings, paragraphs and tables into addressable text passages. `/inspect` ranks the outline for the query, and `/open` retrieves one passage. The server binds to loopback.
 
-This version covers public HTML and plain text. JavaScript-rendered pages, sign-in, PDFs, and automatic cross-source synthesis are outside this milestone. Wikipedia is suitable for smoke testing. For tasks that need exact primary sources, enable Brave Search or use the benchmark-supplied source.
+This version handles HTML, plain text, JSON and text-layer PDFs. It reads declared same-origin data endpoints and embedded JSON. Arbitrary interactive JavaScript, scanned document OCR and password login flows remain unsupported. Wikipedia is suitable for smoke testing. For tasks that need exact primary sources, enable Brave Search or use the benchmark-supplied source.
 
 ## Run the official smoke check
 
@@ -68,3 +68,23 @@ The branch interface uses its own server for every API call. Static hosting alon
 3. Enter a claim and an optional verbatim quotation. Run the check and download the JSON report for the source URLs, verdicts and character offsets.
 
 The server rechecks the primary text and link before fetching the selected document. Links are page-level references. A verified link establishes that the page links to the document, not that the author intended it as the citation for the particular sentence. The checker uses rule-based comparisons and abstains on uncertain wording or conflicting facts. Offsets are zero-based Unicode character positions in extracted or pasted text. The interface displays one-based character positions. Public mode restricts available URLs to the existing catalog. The local server supports public HTML and plain text within its download limits.
+
+
+## Integration preview
+
+Run this branch locally with the setup above, or start a separate service with FASTEN_PUBLIC=1 and the branch-specific render.yaml. The original Fasten and Blocker 2 deployments are independent.
+
+| Blocker | Where to test |
+| --- | --- |
+| 1 | Snippet extractor reports the original and returned token counts. |
+| 2 | Citation verifier checks literal evidence and a selected reference. |
+| 3 | Inspect a page with quoted instructions. Suspicious passages are separated and marked. Detection uses patterns and can miss indirect instructions. |
+| 4 | Local benchmark requests can supply a same-origin HTTPS session cookie. Restricted data skips the shared cache. Embedded JSON and simple lazy-loaded responses are read when available. |
+| 5 | Filter by age or search for a date. Unknown dates remain visible. Date ranking cannot resolve every legal amendment. |
+| 6 | Result explanations include promotional and measured-evidence signals. Source scores are heuristics. |
+| 7 | Inspect semantic HTML tables, labeled figures, SVG text and PDFs with selectable text. Image-only chart values require separate OCR. |
+| 8 | Repeat an inspection within five minutes to reuse the public page cache. |
+| 9 | Compare Slack results with Finance, Engineering and Security. |
+| 10 | Select two to four results across searches and open Compare. Check exact passages, links and shared terms. This is an extractive comparison. Complex multi-hop reasoning is left to the calling agent. |
+
+POST /research with {"query":"rate limits","urls":["https://docs.slack.dev/apis/web-api/rate-limits/","https://slack.com/pricing"]} to retrieve cited evidence from both sources. The hosted version accepts the built-in source catalog and English Wikipedia. Use the local runner for organizer-provided URLs. The website's built-in benchmark measures extraction and citation fixtures, separate from the official practice benchmark.

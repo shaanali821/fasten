@@ -19,10 +19,17 @@ async function api(path, fields, signal = new AbortController().signal) {
 }
 
 async function inspectResult(page, signal) {
-  const {outline} = await api('inspect', {url:page.url, query:page.query}, signal)
-  return Promise.all(outline.slice(0,3).map(async item => {
+  const {outline, warnings} = await api('inspect', {url:page.url, query:page.query}, signal)
+  if (!outline.length) throw Error(warnings[0]?.detail || 'No readable passages.')
+  const selected = outline.slice(0,3)
+  for (const kind of ['table','chart']) {
+    const entry = outline.find(item => item.kind === kind)
+    if (entry && !selected.includes(entry)) selected.push(entry)
+  }
+  return Promise.all(selected.map(async item => {
     const result = await api('open', {url:page.url, slice_id:item.slice_id}, signal)
-    return {heading:item.title, text:result.content, score:0}
+    return {heading:item.title, text:result.content, score:0, kind:item.kind,
+      warnings:[...new Set([...warnings, ...result.warnings].map(w => w.detail))]}
   }))
 }
 
@@ -87,29 +94,42 @@ function render(page, terms, signal) {
         passages = await inspectResult(page, signal)
       } catch (error) {
         if (signal.aborted) return
-        if (new URL(page.url).hostname !== 'en.wikipedia.org') throw error
+        if (new URL(page.url).hostname !== 'en.wikipedia.org' || error.message.includes('session')) throw error
         passages = await wikiPassages(page, terms, signal)
         statusLine.textContent = 'Showing passages directly from Wikipedia while Fasten is unavailable.'
       }
       if (!passages.length) throw Error('Empty page')
       details = document.createElement('div')
-      for (const passage of passages.sort((a,b) => b.score - a.score).slice(0,3)) {
+      const notices = new Set(passages.flatMap(p => p.warnings || []))
+      for (const notice of notices) details.append(element('p', notice, 'notice'))
+      for (const passage of passages.sort((a,b) => b.score - a.score).slice(0,5)) {
         const heading = document.createElement('h3')
         const paragraph = document.createElement('p')
-        heading.textContent = passage.heading
+        heading.textContent = (passage.kind ? passage.kind.toUpperCase() + ' · ' : '') + passage.heading
+        if (passage.kind === 'table') paragraph.className = 'dataTable'
         paragraph.textContent = passage.text
         details.append(heading, paragraph, transfer("extract", passage.text, page), transfer("verify", passage.text, page))
       }
       summary.after(details)
       summary.hidden = true
       expand.textContent = 'Collapse'
-    } catch {
+    } catch (error) {
+      if (!signal.aborted) statusLine.textContent = error.message
       expand.textContent = 'Retry passages'
     } finally {
       expand.disabled = false
     }
   }
-  article.append(title, summary, expand, source)
+  const toggle = element('button')
+  toggle.dataset.source = page.url
+  toggle.onclick = () => {
+    if (selectedSources.has(page.url)) selectedSources.delete(page.url)
+    else if (selectedSources.size < 4) selectedSources.set(page.url,page.title)
+    updateSelection()
+  }
+  const meta = element('small', [page.date || 'Date unknown', page.trust != null
+    ? 'Source score ' + Math.round(page.trust * 100) + '/100' : 'Wikipedia'].join(' · '))
+  article.append(meta, title, summary, expand, toggle, source)
   results.append(article)
 }
 
@@ -128,6 +148,7 @@ async function search(query) {
       if (signal.aborted) return
       statusLine.textContent = data.results.length + ' results ranked by Fasten'
       data.results.forEach(item => render({...item, query, extract:item.why}, words(query), signal))
+      syncToggles()
       if (!data.results.length) statusLine.textContent = 'No matches. Try a shorter query or another date range.'
       return
     } catch (error) {
@@ -146,6 +167,7 @@ async function search(query) {
       const url = 'https://en.wikipedia.org/wiki/' + encodeURIComponent(page.title.replaceAll(' ', '_'))
       render({...page, url, query}, terms, signal)
     })
+    syncToggles()
   } catch {
     if (!signal.aborted) statusLine.textContent = 'Could not reach Wikipedia. Please search again.'
   }
@@ -234,6 +256,91 @@ function suite(title, rows, headers, values, caption) {
   box.append(head, scroll)
   return box
 }
+
+const selectedSources = new Map()
+const comparison = byId('comparison')
+const comparisonResult = byId('comparisonResult')
+let comparisonRequest
+
+function syncToggles() {
+  for (const button of results.querySelectorAll('button[data-source]')) {
+    const selected = selectedSources.has(button.dataset.source)
+    button.textContent = selected ? 'Remove from comparison' : 'Add to comparison'
+    button.setAttribute('aria-pressed', String(selected))
+    button.disabled = !selected && selectedSources.size >= 4
+  }
+}
+
+function updateSelection() {
+  comparisonRequest?.abort()
+  const count = selectedSources.size
+  byId('sourceCount').textContent = count
+  byId('compareButton').disabled = count < 2
+  byId('clearSources').disabled = !count
+  const list = byId('sourceList')
+  list.replaceChildren()
+  comparisonResult.replaceChildren()
+  for (const [url, title] of selectedSources) {
+    const row = element('div', null, 'selection')
+    const link = element('a', title)
+    link.href = url
+    link.target = '_blank'
+    link.rel = 'noopener'
+    const remove = element('button','Remove')
+    remove.onclick = () => {
+      selectedSources.delete(url)
+      updateSelection()
+    }
+    row.append(link, remove)
+    list.append(row)
+  }
+  if (count < 2) list.append(element('p', count ? 'Add at least one more source.' : 'Add sources from the Search tab.'))
+  syncToggles()
+}
+
+byId('clearSources').onclick = () => {
+  selectedSources.clear()
+  updateSelection()
+}
+comparison.onsubmit = async event => {
+  event.preventDefault()
+  comparisonRequest?.abort()
+  const request = new AbortController()
+  comparisonRequest = request
+  const query = comparison.querySelector('input').value.trim()
+  if (!query || selectedSources.size < 2) return
+  byId('compareButton').disabled = true
+  comparisonResult.textContent = 'Reading selected documents…'
+  try {
+    const data = await api('research', {query, urls:[...selectedSources.keys()]}, request.signal)
+    if (request.signal.aborted) return
+    comparisonResult.replaceChildren()
+    const ids = data.evidence.map(item => item.url)
+    for (const pair of data.connections) {
+      const names = pair.sources.map(url => '[' + (ids.indexOf(url) + 1) + ']').join(' and ')
+      comparisonResult.append(element('p', names + ' share ' + pair.shared.join(', ')))
+    }
+    for (const [index,item] of data.evidence.entries()) {
+      const card = element('article')
+      const link = element('a', '[' + (index+1) + '] ' + selectedSources.get(item.url) + ' →')
+      link.href = item.url
+      link.target = '_blank'
+      link.rel = 'noopener'
+      card.append(link)
+      if (item.quote) {
+        card.append(element('h3', item.title), element('blockquote', item.quote),
+                    element('small', item.output_tokens + ' tokens · ' + item.ms + ' ms'),
+                    transfer('verify',item.quote,{url:item.url,query}))
+      } else card.append(element('p',item.error))
+      comparisonResult.append(card)
+    }
+  } catch (error) {
+    if (!request.signal.aborted) comparisonResult.textContent = error.message
+  } finally {
+    if (!request.signal.aborted) byId('compareButton').disabled = false
+  }
+}
+updateSelection()
 
 let started = false
 async function benchmark() {
