@@ -12,6 +12,7 @@ from urllib.parse import parse_qsl, quote, quote_plus, urlencode, urljoin, urlsp
 from bs4 import BeautifulSoup
 
 from freshness import recency, parse_date
+from quality import assess
 from web import FetchError, fetch
 
 STOP_WORDS = set("a an and are as at be by can for from how i in is it of on or that the their this to was were what when where which who with".split())
@@ -161,12 +162,15 @@ def rank(candidates, query, role=None, max_age_days=None):
             if date.fromisoformat(doc.date) < cutoff:
                 continue
             date_score += 0.7
+        trust, reason = assess(doc, query)
         score = (lexical + 0.85 * len(title_matches) + 1.4 * len(role_terms & frequency.keys())
-                 + doc.trust + date_score + 1 / (position + 1))
+                 + 5 * trust + date_score + 1 / (position + 1))
         why = f"Matches {', '.join(sorted(matched))}." if matched else "Returned by the search source."
+        if reason:
+            why = f"{reason}. {why}"
         scored.append((score, {
             "url": doc.url, "title": doc.title[:250], "date": doc.date,
-            "trust": doc.trust, "why": why[:300],
+            "trust": trust, "why": why[:300],
         }))
     scored.sort(key=lambda pair: pair[0], reverse=True)
     return [result for _, result in scored[:10]]
