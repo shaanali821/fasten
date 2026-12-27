@@ -112,8 +112,19 @@ def get_page(url, cookie=""):
 def order_passages(passages, query):
     query_terms = set(terms(query))
     data_query = query_terms & {"table", "column", "row", "balance", "medal", "assets", "chart", "figure", "graph"}
-    return sorted(passages, reverse=True, key=lambda passage: (
-        not DIRECTIVE.search(passage.content),
-        int(bool(data_query) and passage.kind != "section") * 2 + recency(query, passage.title, None) + 2 * len(query_terms & set(terms(passage.title)))
-        + len(query_terms & set(terms(passage.content))), passage.kind == "section", len(passage.content) >= 100
-    ))
+
+    def score(passage):
+        body_hits = len(query_terms.intersection(terms(passage.content)))
+        title_hits = len(query_terms.intersection(terms(passage.title)))
+        # An image caption repeated as its own heading is a single signal.
+        # Keep actual chart values and explicitly requested images discoverable.
+        label = (passage.kind == "chart" and passage.content.strip() == passage.title.strip()
+                 and not query_terms.intersection({"image", "figure", "chart", "graph", "photo", "caption", "diagram"}))
+        relevance = recency(query, passage.title, None) + body_hits
+        if not label:
+            relevance += 2 * title_hits
+            if data_query and passage.kind != "section":
+                relevance += 2
+        return (not DIRECTIVE.search(passage.content), relevance, passage.kind == "section", len(passage.content) >= 100)
+
+    return sorted(passages, reverse=True, key=score)
