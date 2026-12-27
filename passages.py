@@ -10,6 +10,7 @@ from bs4 import BeautifulSoup
 from search import iso_date, terms
 from freshness import parse_date, recency
 from safeguards import DIRECTIVE, HIDDEN, quarantine
+from structured import table_contents, charts, pdf_sections
 from web import FetchError
 from access import read_page
 
@@ -26,36 +27,14 @@ class Passage:
                 "tokens": len(re.findall(r"\w+|[^\w\s]", self.content))}
 
 
-def table_contents(table):
-    rows = []
-    for row in table.find_all("tr"):
-        if row.find_parent("table") is not table:
-            continue
-        cells = row.find_all(["td", "th"], recursive=False)
-        if cells:
-            values = [cell.get_text(" ", strip=True).replace("|", "/")[:500] for cell in cells]
-            rows.append((" | ".join(values), all(cell.name == "th" for cell in cells)))
-    if not rows:
-        return
-    header = rows[0][0] if rows[0][1] else ""
-    prefix = header[:1000] + "\n" if header else ""
-    lines = [row[:3200] for row, _ in (rows[1:] if header else rows)]
-    batch = prefix
-    for line in lines:
-        if len(batch) + len(line) > 4400 and batch != prefix:
-            yield batch.strip()
-            batch = prefix
-        batch += line + "\n"
-    if batch.strip():
-        yield batch.strip()
-
-
 def extract(body, media):
+    if media == "application/pdf" or body.startswith(b"%PDF-"):
+        return pdf_sections(body)
     if media == "text/plain":
         return "Document", None, [("section", "Document", chunk) for chunk in textwrap.wrap(body.decode("utf-8", "replace"), 3600)]
     if media not in {"text/html", "application/xhtml+xml"}:
         raise FetchError("unsupported", "This version reads HTML and plain text.")
-    soup = BeautifulSoup(body, "html.parser")
+    soup = BeautifulSoup(body, "lxml")
     page_title = soup.title.get_text(" ", strip=True) if soup.title else "Document"
     stamp = soup.select_one('meta[property="article:published_time"], meta[name="date"], meta[itemprop="datePublished"]')
     published = iso_date(stamp.get("content")) if stamp else None
@@ -70,7 +49,7 @@ def extract(body, media):
 
     for element in root.find_all(style=HIDDEN):
         element.decompose()
-    chunks = []
+    chunks = list(charts(root))
     title = page_title
     buffer = []
 
@@ -81,7 +60,7 @@ def extract(body, media):
         buffer.clear()
 
     for element in root.find_all(re.compile(r"^(h[1-6]|table|p|li|pre|blockquote|dt|dd)$")):
-        if element.find_parent(["table", "li", "blockquote", "pre"]):
+        if element.name != "table" and element.find_parent(["table", "li", "blockquote", "pre"]):
             continue
         if element.name == "table":
             flush()
@@ -96,7 +75,7 @@ def extract(body, media):
             if value:
                 buffer.append(value)
     flush()
-    if not chunks:
+    if not any(kind != "chart" for kind, _, _ in chunks):
         chunks.extend(("section", page_title, chunk) for chunk in textwrap.wrap(root.get_text(" ", strip=True), 3600))
     return page_title, published, chunks
 
@@ -132,8 +111,9 @@ def get_page(url, cookie=""):
 
 def order_passages(passages, query):
     query_terms = set(terms(query))
+    data_query = query_terms & {"table", "column", "row", "balance", "medal", "assets", "chart", "figure", "graph"}
     return sorted(passages, reverse=True, key=lambda passage: (
         not DIRECTIVE.search(passage.content),
-        recency(query, passage.title, None) + 2 * len(query_terms & set(terms(passage.title)))
+        int(bool(data_query) and passage.kind != "section") * 2 + recency(query, passage.title, None) + 2 * len(query_terms & set(terms(passage.title)))
         + len(query_terms & set(terms(passage.content))), passage.kind == "section", len(passage.content) >= 100
     ))
