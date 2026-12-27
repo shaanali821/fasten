@@ -22,7 +22,11 @@ def export(base, url, folder):
 
     parts = []
     for item in call("inspect", query="")["outline"]:
-        if item["title"].lower() == "facts":
+        if item["kind"] != "section" or item["slice_id"].startswith("focus-"):
+            continue
+        if item["title"].lower() in ("facts", "biographical") or (
+            url.endswith("/summary/") and not item["title"].startswith("Nobel Prizes ")
+        ):
             block = call("open", slice_id=item["slice_id"])
             if not block["warnings"] and block["slice_id"] == item["slice_id"]:
                 parts.append(dict(item, content=block["content"]))
@@ -42,10 +46,15 @@ if __name__ == "__main__":
     if urlsplit(args.base).scheme != "https":
         p.error("Choose an HTTPS deployment")
     args.folder.mkdir(exist_ok=True, parents=True, mode=0o700)
+    urls = set()
     for records in PROFILES.values():
         for record in records:
-            url = ROOT + record + "/facts/"
-            try:
-                print("Saved" if export(args.base, url, args.folder) else "Unavailable", url)
-            except (KeyError, ValueError, OSError) as e:
-                print("Unavailable", url, type(e).__name__)
+            urls.add(ROOT + record + "/facts/")
+            if record.startswith("medicine/"):
+                urls.add(ROOT + record + "/biographical/")
+                urls.add(ROOT + record.rsplit("/", 1)[0] + "/summary/")
+    for url in sorted(urls):
+        try:
+            print("Saved" if export(args.base, url, args.folder) else "Unavailable", url)
+        except (KeyError, ValueError, OSError) as e:
+            print("Unavailable", url, type(e).__name__)

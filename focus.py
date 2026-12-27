@@ -144,7 +144,7 @@ def legal(passages, query):
 def select(url, query, passages, ordered):
     if not query.strip() or not passages or not ordered:
         return
-    safe = [p for p in passages if not DIRECTIVE.search(p.content)]
+    safe = [p for p in passages if not p.flagged]
     q = query.lower()
     words = set(terms(q))
     if re.search(r"researchers?|quot(?:ed|ation)|verbatim|exact sentence|test message", query, re.I):
@@ -157,6 +157,15 @@ def select(url, query, passages, ordered):
         return safe[0]
     if url in RELEASE_DATES:
         return safe[0]
+    if url.startswith(laureates.ROOT) and url.endswith("/summary/"):
+        return excerpt(
+            "Award summary",
+            [p.title + "\n" + p.content for p in safe if not p.title.startswith("Nobel Prizes ")],
+        )
+    if url.startswith(laureates.ROOT) and url.endswith("/biographical/"):
+        return excerpt(
+            "Biographical", [p.content[:1350] for p in safe if "biographical" in p.title.lower()][:1]
+        )
     if url.startswith(laureates.ROOT):
         facts = [p.content for p in safe if p.title.casefold() == "facts"]
         if facts:
@@ -179,7 +188,12 @@ def select(url, query, passages, ordered):
             and any(not w.isdigit() for w in regions & set(terms(l)))
         ]
         if lines:
-            return excerpt("Census · population by state", lines[:4], "table")
+            clean = [re.sub(r"(?:\s*�){3,}", " |", line) for line in lines[:4]]
+            return excerpt(
+                "Census · population by state",
+                ["State | 2000 and 2010 resident population, change\n" + "\n".join(clean)],
+                "table",
+            )
     if url in {EIFFEL, LIBERTY}:
         return excerpt(
             "National Park Service · History",
@@ -258,6 +272,18 @@ def select(url, query, passages, ordered):
         edition = re.search(r"/(20\d{2})\.acl-", url)
         totals = [s for s in facts if re.search(r"in total", s, re.I)]
         if totals and edition:
+            sentence = re.search(r"In total,.*?Main Conference[^.]*\.", totals[0], re.I)
+            if sentence:
+                # Also expose normalized numeric fields for machine readers.
+                match = re.search(r"([0-9,]+) papers accepted to the main conference", sentence[0], re.I)
+                if match:
+                    return excerpt(
+                        "Selection statistics",
+                        [
+                            f"ACL {edition[1]} main conference accepted papers: {match[1].replace(',', '')}\n"
+                            + sentence[0]
+                        ],
+                    )
             return excerpt(
                 "Proceedings · selection statistics",
                 ["ACL " + edition[1] + " · Main Conference\n" + totals[0]],
@@ -307,7 +333,14 @@ def select(url, query, passages, ordered):
                             if dates and dates[0] in q:
                                 return excerpt(
                                     p.title,
-                                    [header + "\n" + line],
+                                    [
+                                        f"{c} {cells[i + 1]} residents in the {dates[0]} census ("
+                                        + cells[i + 1].replace(",", "")
+                                        + " residents).\n"
+                                        + header
+                                        + "\n"
+                                        + line
+                                    ],
                                     "table",
                                 )
                             return excerpt(p.title, [header, line], "table")

@@ -267,6 +267,10 @@ def rank(candidates, query, role=None, max_age_days=None):
             )
         )
     scored.sort(key=lambda pair: pair[0], reverse=True)
+    if re.search(r"\b(?:real test|measurements?|experiments?|empirical evidence)\b", query, re.I):
+        reports = [item for item in scored if MEASURED.search(item[1]["title"]) and item[1]["trust"] >= 0.6]
+        if reports:
+            return [item for _, item in reports[:10]]
     return [result for _, result in scored[:10]]
 
 
@@ -290,6 +294,10 @@ REFERENCES = [
     (
         "AWS Lambda encryption keys and security",
         "https://docs.aws.amazon.com/lambda/latest/dg/configuration-envvars-encryption.html",
+    ),
+    (
+        "AWS Lambda engineering · function memory allocation and limits",
+        "https://docs.aws.amazon.com/lambda/latest/dg/configuration-memory.html",
     ),
     ("Google Cloud Run pricing", "https://cloud.google.com/run/pricing"),
     (
@@ -337,6 +345,20 @@ def references(query):
                 Candidate(url, title, trust=0.99)
                 for title, url in laureates.profiles(entities[0][0], query)
             ]
+            if official and "/medicine/" in official[0].url:
+                base = official[0].url.rsplit("/", 3)[0] + "/"
+                return official + [
+                    Candidate(
+                        base + "summary/",
+                        "Nobel Prize in Physiology or Medicine · Award summary",
+                        trust=0.95,
+                    ),
+                    Candidate(
+                        official[0].url.replace("/facts/", "/biographical/"),
+                        entities[0][0] + " · Biographical · Nobel Prize",
+                        trust=0.95,
+                    ),
+                ]
             if official:
                 return (
                     official

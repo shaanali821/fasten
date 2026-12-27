@@ -10,6 +10,7 @@ from collections import Counter
 import re
 import textwrap
 from dataclasses import dataclass
+from functools import cached_property
 from caching import ReadCache
 
 from bs4 import BeautifulSoup
@@ -35,6 +36,11 @@ class Passage:
     kind: str
     title: str
     content: str
+
+    @cached_property
+    def flagged(self):
+        # Scan each immutable passage once. No global storage of private page contents.
+        return bool(DIRECTIVE.search(self.content))
 
     def outline(self):
         return {
@@ -143,6 +149,22 @@ def parse_page(media, body, url=""):
             None,
             [(item["kind"], item["title"], item["content"]) for item in record["passages"]],
         )
+    elif url.startswith("https://www.nps.gov/") and "html" in media:
+        # These pages contain long articles nested inside layout tables.
+        soup = BeautifulSoup(body, "lxml")
+        for element in soup.select("nav,aside,footer,header,style,script,[hidden],[aria-hidden=true]"):
+            element.decompose()
+        for element in soup.find_all(style=HIDDEN):
+            element.decompose()
+        title = soup.title.get_text(" ", strip=True) if soup.title else "History"
+        chunks = []
+        for el in soup.find_all(["h1", "h2", "h3", "p"]):
+            text = el.get_text(" ", strip=True)
+            if el.name != "p":
+                title = text
+            elif text:
+                chunks.extend(("section", title, part) for part in textwrap.wrap(text, 2400))
+        published = None
     elif url.startswith(CASELAW):
         record = json.loads(body)
         published = iso_date(record.get("decision_date"))
@@ -195,7 +217,10 @@ def load_document(url):
         return parse_page(*read_page(url), url=url)
     media, body = raw
     key = hashlib.sha256(
-        b"parsed-v2" + (b"tech2" if url.startswith(TECH) else b"") + url.encode() + body
+        b"parsed-v2"
+        + (b"tech3" if url.startswith(TECH) else b"nps1" if url.startswith("https://www.nps.gov/") else b"")
+        + url.encode()
+        + body
     ).hexdigest()
     cache = Path(os.environ["FASTEN_LIBRARY"]) / (key + ".json")
     try:
@@ -290,7 +315,7 @@ def order_passages(passages, query):
             if data_query and passage.kind != "section":
                 relevance += 2
         return (
-            not DIRECTIVE.search(passage.content),
+            not passage.flagged,
             relevance,
             passage.kind == "section",
             len(passage.content) >= 100,

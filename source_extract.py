@@ -22,6 +22,7 @@ FACETS = {
         r"request-based billing",
     ),
     "limits": (
+        r"configure memory between",
         r"function memory allocation|\bvCPU\s*\|.{1,14}GiB|^Memory\s*\|",
         r"CPU time per HTTP request|^CPU time\s*\|",
         r"CPU time.{1,120}seconds",
@@ -29,6 +30,8 @@ FACETS = {
     "security": (
         r"boundary enforced|isolates? (?:per|for|to|are)|different isolates|separate isolate|isolated from|isolate per",
         r"(?:patched|patch|fix|update|bugs?).{0,200}(?:hours?|minutes?)",
+        r"\(Optional\).{0,200}customer managed key",
+        r"by default, Lambda uses an AWS managed key",
         r"customer managed key",
         r"customer managed key.{0,150}environment variables",
         r"server-side encryption",
@@ -74,7 +77,13 @@ def technical(url, body):
         if len(text) < 6 or len(text) > 5000 or DIRECTIVE.search(text):
             continue
         blocks.append(("table" if node.tag == "tr" else "section", heading, text))
-    topic = "pricing" if "pricing" in url else "limits" if "limit" in url else "security"
+    topic = (
+        "pricing"
+        if "pricing" in url
+        else "limits"
+        if ("limit" in url or "configuration-memory" in url)
+        else "security"
+    )
     chosen = []
     for pattern in FACETS[topic]:
         hits = []
@@ -91,6 +100,35 @@ def technical(url, body):
             if excerpt not in chosen:
                 chosen.append(excerpt)
                 break
+    if "aws.amazon.com/lambda" in url and chosen:
+        if topic == "pricing":
+            primary = [
+                text
+                for _, title, text in blocks
+                if re.search(
+                    r"event functions.{0,450}free tier|free tier provides [0-9,]+ (?:million )?requests per month",
+                    text,
+                    re.I,
+                )
+            ]
+            if primary:
+                chosen = [
+                    sentence
+                    for block in primary[:2]
+                    for sentence in re.split(r"(?<=\.)\s+", block)
+                    if re.search("event functions|free tier", sentence, re.I)
+                ]
+        elif topic == "security":
+            chosen = [
+                text
+                for _, title, text in blocks
+                if re.search(
+                    "If you prefer, you can provide|By default, Lambda uses|optional.{0,150}at rest",
+                    text,
+                    re.I,
+                )
+            ][:3] or chosen
+        chosen = [clean_text(tree.xpath("//title")[0])] + chosen if tree.xpath("//title") else chosen
     if chosen:
         yield "section", topic.title() + " excerpts", "\n…\n".join(chosen)
     yield from blocks

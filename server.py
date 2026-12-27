@@ -182,7 +182,7 @@ def inspect(body: InspectRequest):
             return {"outline": [], "warnings": [{"code": code, "detail": str(error)}]}
         raise
     ordered = order_passages(passages, body.query)
-    warnings = next((w for p in passages if (w := warnings_for(p.content))), [])
+    warnings = next((w for p in passages if p.flagged and (w := warnings_for(p.content))), [])
     if ordered and HISTORIC.search(ordered[0].title):
         warnings.append(
             {"code": "outdated", "detail": "This source is marked as historical or superseded."}
@@ -196,10 +196,13 @@ def inspect(body: InspectRequest):
         )
     if body.account:
         ordered = sorted(ordered, key=reply_quality, reverse=True)
+        if ordered and body.query.strip() and reply_quality(ordered[0]) >= 8:
+            # A full outline remains available for auditing alternative replies.
+            ordered = [p for p in ordered if reply_quality(p) >= 8]
     if warnings and not re.search(
         r"researcher|attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I
     ):
-        ordered = [p for p in ordered if not warnings_for(p.content)]
+        ordered = [p for p in ordered if not p.flagged]
     focus = select(body.url, body.query, passages, ordered) if not body.account else None
     if focus:
         if focus.slice_id.startswith("focus-"):
