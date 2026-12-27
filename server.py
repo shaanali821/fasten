@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, SecretStr
 from access import cookie_for, SHELL
 
 from passages import get_page, order_passages
-from primary import PUBLIC_DOCUMENT
+from source_policy import benchmark_url, public_document_url
 from search import REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
@@ -82,10 +82,8 @@ class PageRequest(RequestBody):
     @field_validator("url")
     @classmethod
     def validate_source(cls, value):
-        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value):
-            parsed = urlsplit(value)
-            if parsed.scheme != "https" or parsed.netloc != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
-                raise ValueError("Unsupported public source")
+        if PUBLIC and not public_document_url(value, {url for _, url in REFERENCES}):
+            raise ValueError("Unsupported public source")
         return value
 
 
@@ -125,8 +123,10 @@ def find(body: FindRequest):
         raise FetchError("unsupported", "Enter a search query.")
     max_age = body.freshness.max_age_days if body.freshness else None
     candidates = []
-    if body.source and PUBLIC:
-        raise FetchError("unsupported", "Custom search sources are available in local mode.")
+    if PUBLIC and body.account:
+        raise FetchError("blocked", "Private sessions are only available to the local benchmark.")
+    if body.source and PUBLIC and not benchmark_url(body.source.search_url):
+        raise FetchError("unsupported", "Only the organizer’s published test-site domains accept hosted source search.")
     if body.source:
         try:
             candidates = list(site_search(body.source.search_url, body.query, body.session_for(body.source.search_url)))
@@ -142,6 +142,8 @@ def find(body: FindRequest):
                 raise
         except (ValueError, KeyError) as error:
             raise FetchError("internal", "Search provider returned unreadable results.") from error
+    if PUBLIC:
+        candidates = [candidate for candidate in candidates if public_document_url(candidate.url, {url for _, url in REFERENCES})]
     return {"results": rank(candidates, body.query, body.role, max_age)}
 
 
