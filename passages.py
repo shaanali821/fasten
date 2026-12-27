@@ -9,7 +9,8 @@ from bs4 import BeautifulSoup
 
 from search import iso_date, terms
 from safeguards import DIRECTIVE, HIDDEN, quarantine
-from web import FetchError, fetch
+from web import FetchError
+from access import read_page
 
 
 @dataclass(frozen=True)
@@ -96,7 +97,10 @@ def extract(body, media):
 
 @lru_cache(maxsize=32)
 def load_page(url, cache_window):
-    _, media, body = fetch(url)
+    return parse_page(*read_page(url))
+
+
+def parse_page(media, body):
     _, published, chunks = extract(body, media)
     passages = []
     duplicate_counts = {}
@@ -114,7 +118,9 @@ def load_page(url, cache_window):
     return published, passages
 
 
-def get_page(url):
+def get_page(url, cookie=""):
+    if cookie:
+        return parse_page(*read_page(url, cookie))
     return load_page(url, int(time.monotonic() // 300))
 
 

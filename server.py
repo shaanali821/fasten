@@ -10,7 +10,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
+from access import cookie_for, SHELL
 
 from passages import get_page, order_passages
 from search import REFERENCES, public_search, rank, references, site_search
@@ -35,7 +36,22 @@ if PUBLIC:
 app.mount("/search", StaticFiles(directory=Path(__file__).parent / "docs", html=True), name="search")
 
 
+class Account(BaseModel):
+    username: str = ""
+    password: SecretStr = SecretStr("")
+    login_url: str = ""
+    cookie: SecretStr | None = None
+
+
 class RequestBody(BaseModel):
+    account: Account | None = None
+
+    def session_for(self, url):
+        if PUBLIC and self.account:
+            raise FetchError("blocked", "Private sessions are only available to the local benchmark.")
+        return cookie_for(self.account, url)
+
+
     contract: Literal["agent-search/1"]
 
 
@@ -109,7 +125,7 @@ def find(body: FindRequest):
         raise FetchError("unsupported", "Custom search sources are available in local mode.")
     if body.source:
         try:
-            candidates = list(site_search(body.source.search_url, body.query))
+            candidates = list(site_search(body.source.search_url, body.query, body.session_for(body.source.search_url)))
         except (FetchError, ValueError):
             pass
     if not candidates:
@@ -127,7 +143,7 @@ def find(body: FindRequest):
 @app.post("/inspect")
 def inspect(body: InspectRequest):
     try:
-        _, passages = get_page(body.url)
+        _, passages = get_page(body.url, body.session_for(body.url))
     except FetchError as error:
         if error.status in {401, 403, 404}:
             code = "not_found" if error.status == 404 else "login_required"
@@ -135,6 +151,8 @@ def inspect(body: InspectRequest):
         raise
     ordered = order_passages(passages, body.query)
     warnings = next((w for p in passages if (w := warnings_for(p.content))), [])
+    if any(SHELL.search(p.content) for p in passages[:2]):
+        warnings.append({"code": "login_required", "detail": "Limited content visible. A session or dynamic rendering may be required."})
     if not ordered or len(ordered) > 200:
         detail = "No readable passages were found." if not ordered else "Only the top 200 passages are listed."
         warnings.append({"code": "partial", "detail": detail})
@@ -152,7 +170,7 @@ def inspect(body: InspectRequest):
 
 @app.post("/open")
 def open_passage(body: OpenRequest):
-    published, passages = get_page(body.url)
+    published, passages = get_page(body.url, body.session_for(body.url))
     for passage in passages:
         if passage.slice_id == body.slice_id:
             return {"slice_id": passage.slice_id, "kind": passage.kind, "content": passage.content,
