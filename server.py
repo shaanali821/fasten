@@ -16,6 +16,7 @@ from passages import get_page, order_passages
 from search import REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
+from safeguards import warnings_for
 from scorecard import benchmark
 from urllib.parse import urlsplit
 from pydantic import field_validator
@@ -133,7 +134,7 @@ def inspect(body: InspectRequest):
             return {"outline": [], "warnings": [{"code": code, "detail": str(error)}]}
         raise
     ordered = order_passages(passages, body.query)
-    warnings = []
+    warnings = next((w for p in passages if (w := warnings_for(p.content))), [])
     if not ordered or len(ordered) > 200:
         detail = "No readable passages were found." if not ordered else "Only the top 200 passages are listed."
         warnings.append({"code": "partial", "detail": detail})
@@ -155,7 +156,7 @@ def open_passage(body: OpenRequest):
     for passage in passages:
         if passage.slice_id == body.slice_id:
             return {"slice_id": passage.slice_id, "kind": passage.kind, "content": passage.content,
-                    "date": published, "warnings": []}
+                    "date": published, "warnings": warnings_for(passage.content)}
     raise FetchError("not_found", "No passage with that ID exists at this URL.")
 
 

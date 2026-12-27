@@ -8,6 +8,7 @@ from functools import lru_cache
 from bs4 import BeautifulSoup
 
 from search import iso_date, terms
+from safeguards import DIRECTIVE, HIDDEN, quarantine
 from web import FetchError, fetch
 
 
@@ -60,6 +61,8 @@ def extract(body, media):
     for element in root.select("nav, footer, aside, script, style, template, noscript, form, [hidden], [aria-hidden=true], [role=navigation], .navbox, .sidebar, .mw-editsection, .mw-portlet, .metadata, .hatnote, sup.reference"):
         element.decompose()
 
+    for element in root.find_all(style=HIDDEN):
+        element.decompose()
     chunks = []
     title = page_title
     buffer = []
@@ -97,7 +100,14 @@ def load_page(url, cache_window):
     _, published, chunks = extract(body, media)
     passages = []
     duplicate_counts = {}
-    for kind, title, content in chunks:
+    isolated = []
+    for kind, heading, raw in chunks:
+        clean, flagged = quarantine(raw)
+        if clean.strip():
+            isolated.append((kind, heading, clean))
+        if flagged:
+            isolated.append(("section", "Untrusted quoted instructions", flagged))
+    for kind, title, content in isolated:
         digest = hashlib.sha256(f"{kind}\n{title}\n{content}".encode()).hexdigest()[:18]
         duplicate_counts[digest] = duplicate_counts.get(digest, 0) + 1
         passages.append(Passage(f"{kind}-{digest}-{duplicate_counts[digest]}", kind, title[:180], content))
@@ -111,6 +121,7 @@ def get_page(url):
 def order_passages(passages, query):
     query_terms = set(terms(query))
     return sorted(passages, reverse=True, key=lambda passage: (
+        not DIRECTIVE.search(passage.content),
         2 * len(query_terms & set(terms(passage.title)))
         + len(query_terms & set(terms(passage.content))), passage.kind == "section", len(passage.content) >= 100
     ))
