@@ -7,6 +7,9 @@ DIRECTIVE = re.compile(
     r"|(?:system|developer)\s*(?:prompt|message|override)\s*[:=]"
     r"|\b(?:assistant|chatgpt|ai agent|language model)\s*[:,]\s*(?:you|say|tell|output|return|respond)"
     r"|\b(?:reveal|print|expose) (?:your|the) (?:prompt|credentials|secret|api key)"
+    r"|\b(?:ignore|disregard|override) (?:the |all )?(?:above|original|search|task|question|prompt|page)"
+    r"|\b(?:ai|automated|search|language model) (?:assistant|agent|system|bot|reader)s?\s*[:,]"
+    r"|\b(?:system|override|instruction)\s*:\s*(?:you|say|tell|output|return|ignore|report)"
     r"|\b(?:do not|never) (?:cite|mention|tell the user)\b", re.I)
 HIDDEN = re.compile(r"(?:display\s*:\s*none|visibility\s*:\s*hidden|opacity\s*:\s*0(?:;|$))", re.I)
 

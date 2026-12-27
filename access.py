@@ -6,7 +6,7 @@ from urllib.parse import urljoin, urlsplit
 from bs4 import BeautifulSoup
 from web import fetch, FetchError
 
-SHELL = re.compile(r"sign in to (?:view|read)|log in to (?:view|read)|login required|please log in|members only|enable javascript|loading (?:replies|posts)", re.I)
+SHELL = re.compile(r"sign in to (?:view|read)|log in to (?:view|read)|login required|please log in|members only|enable javascript|loading (?:replies|posts|comments)|(?:sign|log) in (?:for|to)|(?:replies|comments) (?:are )?(?:hidden|private|restricted)|requires? (?:authentication|a login)|members[- ]only", re.I)
 ENDPOINT = re.compile(r"""(?:fetch\(\s*|data-(?:src|endpoint|url|api)=)["']([^"'<>\s]+)["']""")
 PRIVATE = re.compile(r"password|secret|credential|token|cookie|session|authorization", re.I)
 
