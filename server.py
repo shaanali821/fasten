@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from access import cookie_for, SHELL
 
 from passages import get_page, order_passages
+from primary import PUBLIC_DOCUMENT
 from search import REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
@@ -73,14 +74,14 @@ class FindRequest(RequestBody):
 
 
 class PageRequest(RequestBody):
-    # The public demo reads only Wikipedia articles. Local benchmark URLs
+    # The public demo allows a restricted set of primary documents and Wikipedia. Local benchmark URLs
     # continue to use the full retrieval engine.
     url: str = Field(min_length=1, max_length=4000)
 
     @field_validator("url")
     @classmethod
     def validate_source(cls, value):
-        if PUBLIC and value not in {url for _, url in REFERENCES}:
+        if PUBLIC and value not in {url for _, url in REFERENCES} and not PUBLIC_DOCUMENT.fullmatch(value):
             parsed = urlsplit(value)
             if parsed.scheme != "https" or parsed.netloc != "en.wikipedia.org" or not parsed.path.startswith("/wiki/"):
                 raise ValueError("Unsupported public source")
@@ -133,7 +134,8 @@ def find(body: FindRequest):
     if not candidates:
         candidates = references(body.query)
         try:
-            candidates.extend(public_search(body.query, max_age))
+            if not any(doc.trust >= 0.98 for doc in candidates):
+                candidates.extend(public_search(body.query, max_age))
         except FetchError:
             if not candidates:
                 raise
@@ -157,12 +159,13 @@ def inspect(body: InspectRequest):
         warnings.append({"code": "outdated", "detail": "This source is marked as historical or superseded."})
     if any(SHELL.search(p.content) for p in passages[:2]):
         warnings.append({"code": "login_required", "detail": "Limited content visible. A session or dynamic rendering may be required."})
-    if not ordered or len(ordered) > 200:
-        detail = "No readable passages were found." if not ordered else "Only the top 200 passages are listed."
+    limit = 16 if body.query.strip() else 200
+    if not ordered or len(ordered) > limit:
+        detail = "No readable passages were found." if not ordered else f"Listing the top {limit} passages. Refine your query for more."
         warnings.append({"code": "partial", "detail": detail})
     outline = []
     response_size = 1500
-    for passage in ordered[:200]:
+    for passage in ordered[:limit]:
         item = passage.outline()
         response_size += len(json.dumps(item, ensure_ascii=False).encode()) + 1
         if response_size > 64 * 1024:
