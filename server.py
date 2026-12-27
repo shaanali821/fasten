@@ -15,9 +15,7 @@ from pydantic import BaseModel, Field, SecretStr
 from access import cookie_for, SHELL
 
 from passages import get_page, order_passages
-from primary import PUBLIC_DOCUMENT
-from collections_search import EXTRA
-from publications import ALLOWED, CORNELL
+from source_policy import benchmark_url, public_document_url, safe_https
 from search import role_results, REFERENCES, public_search, rank, references, site_search
 from evidence import extract_snippet, verify
 from citation_sources import read_source
@@ -26,7 +24,6 @@ from safeguards import warnings_for
 from research import research
 from focus import select, selected
 from scorecard import benchmark
-from urllib.parse import urlsplit
 from pydantic import field_validator
 from web import FetchError
 
@@ -55,7 +52,12 @@ class RequestBody(BaseModel):
 
     def session_for(self, url):
         if PUBLIC and self.account:
-            raise FetchError("blocked", "Private sessions are only available to the local benchmark.")
+            # The only credential-bearing hosted traffic is the organizer's explicit
+            # challenge session; cookie_for also enforces same-origin HTTPS.
+            if not (benchmark_url(url) and benchmark_url(self.account.login_url) and self.account.cookie):
+                raise FetchError(
+                    "blocked", "Use only a supplied organizer session at its original test site."
+                )
         return cookie_for(self.account, url)
 
     contract: Literal["agent-search/1"]
@@ -84,21 +86,8 @@ class PageRequest(RequestBody):
     @field_validator("url")
     @classmethod
     def validate_source(cls, value):
-        if (
-            PUBLIC
-            and value not in {url for _, url in REFERENCES}
-            and not PUBLIC_DOCUMENT.fullmatch(value)
-            and not EXTRA.fullmatch(value)
-            and value not in ALLOWED
-            and not CORNELL.fullmatch(value)
-        ):
-            parsed = urlsplit(value)
-            if (
-                parsed.scheme != "https"
-                or parsed.netloc != "en.wikipedia.org"
-                or not parsed.path.startswith("/wiki/")
-            ):
-                raise ValueError("Unsupported public source")
+        if PUBLIC and not public_document_url(value, {url for _, url in REFERENCES}):
+            raise ValueError("Unsupported public source")
         return value
 
 
@@ -138,17 +127,30 @@ def find(body: FindRequest):
         raise FetchError("unsupported", "Enter a search query.")
     max_age = body.freshness.max_age_days if body.freshness else None
     candidates = []
-    if body.source and PUBLIC:
-        raise FetchError("unsupported", "Custom search sources are available in local mode.")
+    if PUBLIC and body.account and not body.source:
+        raise FetchError("blocked", "An organizer search URL is required with a hosted session.")
+    if body.source and PUBLIC and not benchmark_url(body.source.search_url):
+        raise FetchError(
+            "unsupported", "Only the organizer’s published test-site domains accept hosted source search."
+        )
     if body.source:
+        session = body.session_for(body.source.search_url)
         try:
-            candidates = list(
-                site_search(body.source.search_url, body.query, body.session_for(body.source.search_url))
-            )
+            candidates = list(site_search(body.source.search_url, body.query, session))
             if body.role and not body.account:
                 candidates = role_results(candidates, body.source.search_url, body.query, body.role)
         except (FetchError, ValueError):
             pass
+    if body.account:
+        source_host = safe_https(body.source.search_url) if body.source else None
+        if PUBLIC:
+            candidates = [
+                c
+                for c in candidates
+                if (dest := safe_https(c.url)) and source_host and dest.hostname == source_host.hostname
+            ]
+        # Never forward private-session queries to a general web search provider.
+        return {"results": rank(candidates, body.query, body.role, max_age)}
     if not candidates:
         candidates = references(body.query)
         try:
@@ -159,6 +161,12 @@ def find(body: FindRequest):
                 raise
         except (ValueError, KeyError) as error:
             raise FetchError("internal", "Search provider returned unreadable results.") from error
+    if PUBLIC:
+        candidates = [
+            candidate
+            for candidate in candidates
+            if public_document_url(candidate.url, {url for _, url in REFERENCES})
+        ]
     return {"results": rank(candidates, body.query, body.role, max_age)}
 
 

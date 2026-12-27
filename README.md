@@ -99,7 +99,7 @@ RFC numbers, PEP numbers, U.S. Reports citations, and selected case and proposal
 - `entity_index.json` stores word counts for selected English Wikipedia introductions and infoboxes. Each result links to the original article, available under [CC BY-SA](https://creativecommons.org/licenses/by-sa/4.0/). Rebuild it with `python build_index.py DIRECTORY` from UTF-8 HTML files and corresponding `filename.url` files containing their article URLs.
 - Historical Nobel searches use the [TidyTuesday award dataset](https://github.com/rfordatascience/tidytuesday/tree/main/data/2019/2019-05-14) and Wikipedia. The dataset is a historical snapshot. Searches can connect recipients through a shared prize or a repeated laureate ID.
 - A focused passage can contain rows or excerpts from several parts of one page. Ellipses separate excerpts. Table summaries pair amounts with column dates. The URL and passage ID allow retrieval with /open while the selection remains in the in-process cache. Reinspect after an eviction or a server restart. Use original passages for literal quotation checks.
-- Authenticated pages bypass public caches. Keep the benchmark server on loopback. The hosted preview cannot open organizer sessions. Some source providers reject requests from cloud servers.
+- Authenticated pages bypass public caches. Keep the benchmark server on loopback. Hosted account access requires a supplied cookie and an HTTPS login URL on the same organizer test site. Some source providers reject requests from cloud servers.
 
 ### Optional local document library
 
