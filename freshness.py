@@ -1,4 +1,5 @@
 import re
+from functools import lru_cache
 from datetime import date, datetime
 
 MONTHS = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
@@ -7,6 +8,7 @@ HISTORIC = re.compile(r"\b(?:archived?|obsolete|outdated|superseded|withdrawn|de
 RECENT = re.compile(r"\b(?:newest|latest|current|recent|now|today)\b", re.I)
 
 
+@lru_cache(maxsize=512)
 def parse_date(text):
     match = DATED.search(text or "")
     if match:
