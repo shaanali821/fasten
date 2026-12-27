@@ -27,9 +27,21 @@ REPORTS = {
     ("microsoft", 2023): "https://www.microsoft.com/investor/reports/ar23/index.html",
 }
 NPS = "https://www.nps.gov/stli/learn/historyculture/index.htm"
+LIBERTY = "https://www.nps.gov/stli/learn/historyculture/places_creating_statue.htm"
+EIFFEL = "https://www.nps.gov/stli/learn/historyculture/alexandre-gustave-eiffel.htm"
+CENSUS = "https://www.census.gov/content/dam/Census/library/publications/2011/dec/c2010br-01.pdf"
+CASELAW = "https://static.case.law/f3d/"
+
+
+def case_url(citation):
+    volume, _, page = citation.split()
+    return f"{CASELAW}{volume}/cases/{int(page):04d}-01.json"
+
+
 CORNELL = re.compile(r"https://www\.law\.cornell\.edu/supremecourt/text/\d{1,4}/\d{1,4}")
 ALLOWED = (
-    {laureates.URL, NPS}
+    {laureates.URL, NPS, LIBERTY, EIFFEL, CENSUS}
+    | {case_url(c) for c, _, _ in FEDERAL.values()}
     | set(RELEASE_DATES)
     | set(REPORTS.values())
     | {url for _, a, b in FEDERAL.values() for url in (a, b)}
@@ -40,7 +52,8 @@ def resolve(query):
     q = query.casefold()
     for title, (citation, original, mirror) in FEDERAL.items():
         if citation.lower() in q or all(t.lower() in q for t in title.split()[:3:2]):
-            for url in (mirror, original):
+            yield title + " — " + citation + " · Harvard Caselaw Access Project", case_url(citation), None
+            for url in (original, mirror):
                 yield title + " — " + citation + " opinion", url, None
             return
     if not re.search(r"\b(?:release\w*|lts|latest|stable|newest|version\w*|series)\b", q):

@@ -14,6 +14,7 @@ TECH = (
 )
 FACETS = {
     "pricing": (
+        r"free tier provides [0-9,]+ (?:million )?requests per month",
         r"free tier (?:includes|offers|provides)|million (?:free )?requests (?:free|per month|and)|requests .{0,40}free per month",
         r"minimum (?:monthly )?(?:fee|charge)|minimum of",
         r"per additional million",
@@ -29,6 +30,7 @@ FACETS = {
         r"boundary enforced|isolates? (?:per|for|to|are)|different isolates|separate isolate|isolated from|isolate per",
         r"(?:patched|patch|fix|update|bugs?).{0,200}(?:hours?|minutes?)",
         r"customer managed key",
+        r"customer managed key.{0,150}environment variables",
         r"server-side encryption",
     ),
 }

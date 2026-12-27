@@ -53,6 +53,8 @@ def read_page(url, cookie=""):
     if url.startswith("https://www.sec.gov/Archives/edgar/data/"):
         options["max_bytes"] = 16_000_000
     final, media, body = fetch(url, **options)
+    if url.startswith("https://static.case.law/"):
+        return "application/json", body
     if media.endswith("json"):
         return "text/plain", "\n".join(json_text(json.loads(body))).encode()
     if media not in {"text/html", "application/xhtml+xml"}:
@@ -65,17 +67,7 @@ def read_page(url, cookie=""):
         # Preserve the attribution and the status label for each forum response.
         articles = soup.select("article")
         if len(articles) > 1:
-            for article in articles:
-                if article.find("article"):
-                    continue
-                for hidden in article.select("script,style,[hidden],[aria-hidden=true]"):
-                    hidden.decompose()
-                parts = [article.get_text(" ", strip=True)]
-                if re.search(r"accepted|solution|resolved", " ".join(article.get("class", [])), re.I):
-                    parts.insert(0, "Accepted response")
-                article.clear()
-                article.name = "p"
-                article.string = " ".join(parts)
+            separate_replies(soup)
         # Keep the visible text of replies even when a site uses bare divs.
         for el in soup.select('[data-answer], [data-reply], .reply, .answer, .comment, [role="article"]'):
             if not el.select_one("p,ul,ol,table,article,blockquote,li") and el.get_text(strip=True):
@@ -122,3 +114,42 @@ def read_page(url, cookie=""):
         root.append(addition)
         return media, soup.encode()
     return media, body
+
+
+def separate_replies(soup):
+    """Preserve reply boundaries so a confirmed fix is independently citable."""
+    for number, article in enumerate(soup.select("article"), 1):
+        if article.find("article"):
+            continue
+        for hidden in article.select("script,style,[hidden],[aria-hidden=true]"):
+            hidden.decompose()
+        status = " ".join(article.get("class", []))
+        accepted = bool(re.search(r"\b(?:accepted|solution|resolved)\b", status, re.I))
+        accepted |= any(article.get(key) == "true" for key in ("data-accepted", "data-solved"))
+        heading = soup.new_tag("h3")
+        heading.string = ("Accepted response" if accepted else "Post") + " " + str(number)
+        article.insert_before(heading)
+        text = article.get_text(" ", strip=True)
+        article.clear()
+        article.name = "p"
+        article.string = text
+
+
+def reply_quality(passage):
+    text = passage.content
+    score = 20 if passage.title.startswith("Accepted response") else 0
+    if re.search(
+        r"\b(?:confirmed|solved|worked|fixed|resolved|that did it|this did it|that was it|no longer|hasn.t tripped|has not tripped|running since)\b",
+        text,
+        re.I,
+    ):
+        score += 8
+    if re.search(
+        r"\b(?:didn.t work|did not (?:work|fix)|still (?:trips|broken)|not (?:the )?(?:answer|fix|solution)|no change|no luck)\b",
+        text,
+        re.I,
+    ):
+        score -= 12
+    if re.search(r"\b(?:solution|fix|repair|replace|check|clean|reset|remove|make sure)\b", text, re.I):
+        score += 3
+    return score

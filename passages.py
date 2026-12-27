@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from library_index import read_mirror
+from publications import CASELAW
 import math
 from collections import Counter
 import re
@@ -133,7 +134,23 @@ page_cache = ReadCache()
 
 
 def parse_page(media, body, url=""):
-    if url == laureates.URL and body.startswith(b"prize_year,"):
+    if url.startswith(laureates.ROOT) and media == "application/json":
+        # Local operator's optional export of the same public /inspect and /open slices.
+        record = json.loads(body)
+        if record["url"] != url:
+            raise FetchError("unsupported", "Mismatched public extract.")
+        published, chunks = (
+            None,
+            [(item["kind"], item["title"], item["content"]) for item in record["passages"]],
+        )
+    elif url.startswith(CASELAW):
+        record = json.loads(body)
+        published = iso_date(record.get("decision_date"))
+        chunks = []
+        for opinion in record["casebody"]["opinions"]:
+            for chunk in textwrap.wrap(opinion["text"], 3000):
+                chunks.append(("section", record["name_abbreviation"] + " · " + opinion["type"], chunk))
+    elif url == laureates.URL and body.startswith(b"prize_year,"):
         published, chunks = None, list(laureates.records(body))
     elif url in RELEASE_DATES and "html" in media:
         published, chunks = RELEASE_DATES[url], list(release_page(url, body))
@@ -177,7 +194,9 @@ def load_document(url):
     if not raw:
         return parse_page(*read_page(url), url=url)
     media, body = raw
-    key = hashlib.sha256(b"parsed-v2" + url.encode() + body).hexdigest()
+    key = hashlib.sha256(
+        b"parsed-v2" + (b"tech2" if url.startswith(TECH) else b"") + url.encode() + body
+    ).hexdigest()
     cache = Path(os.environ["FASTEN_LIBRARY"]) / (key + ".json")
     try:
         if cache.stat().st_size <= 16_000_000:

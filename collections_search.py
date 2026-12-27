@@ -3,7 +3,7 @@
 import re
 from datetime import date
 from urllib.parse import quote
-from publications import REPORTS
+from publications import REPORTS, CENSUS
 
 IBM = "https://www.ibm.com/annualreport/assets/downloads/IBM_Annual_Report_{}.pdf"
 ACL = "https://aclanthology.org/{}.acl-long.0.pdf"
@@ -48,3 +48,5 @@ def series(query):
                 page = f"{y} United States census"
         if page:
             yield page, "https://en.wikipedia.org/wiki/" + quote(page.replace(" ", "_")), None
+            if page == "2010 United States census":
+                yield "U.S. Census Bureau · Population Distribution and Change 2000 to 2010", CENSUS, None

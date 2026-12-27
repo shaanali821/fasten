@@ -12,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, SecretStr
-from access import cookie_for, SHELL
+from access import cookie_for, SHELL, reply_quality
 
 from passages import get_page, order_passages
 from source_policy import benchmark_url, public_document_url, safe_https
@@ -195,17 +195,7 @@ def inspect(body: InspectRequest):
             }
         )
     if body.account:
-        ordered = sorted(
-            ordered,
-            key=lambda p: bool(
-                re.search(
-                    r"accepted (?:answer|solution)|marked (?:as )?solved|fixed (?:it|this)|worked for me|resolved|solution",
-                    p.content,
-                    re.I,
-                )
-            ),
-            reverse=True,
-        )
+        ordered = sorted(ordered, key=reply_quality, reverse=True)
     if warnings and not re.search(
         r"researcher|attack|quoted?|verbatim|prompt injection|exact sentence|adversarial", body.query, re.I
     ):

@@ -15,7 +15,7 @@ from freshness import recency, parse_date
 from quality import assess, MEASURED
 from primary import documents
 from entities import entity_sources
-from publications import NPS
+from publications import LIBERTY, EIFFEL
 import laureates
 from safeguards import DIRECTIVE
 from web import FetchError, fetch
@@ -222,7 +222,10 @@ def rank(candidates, query, role=None, max_age_days=None):
         if role and re.match(r"passage\s+\d+", doc.title, re.I):
             stemmed = {w.rstrip("s") for w in frequency}
             topical = {w.rstrip("s") for w in query_terms}
-            score += 6 * len(stemmed & topical)
+            # Subject coverage takes precedence over user-context matches.
+            score += 12 * len(stemmed & topical)
+            if topical and topical <= stemmed:
+                score += 22
             specific = {w.rstrip("s") for w in terms(role)} - {
                 "large",
                 "local",
@@ -330,11 +333,31 @@ def references(query):
     if entities:
         chosen = [Candidate(url, name, trust=0.70) for name, url, _ in entities[:2]]
         if "nobel" in words:
+            official = [
+                Candidate(url, title, trust=0.99)
+                for title, url in laureates.profiles(entities[0][0], query)
+            ]
+            if official:
+                return (
+                    official
+                    + chosen[:1]
+                    + [
+                        Candidate(
+                            laureates.URL, "Nobel Prize winners · historical award records", trust=0.75
+                        )
+                    ]
+                )
             chosen.append(
                 Candidate(laureates.URL, "Nobel Prize winners · historical award records", trust=0.80)
             )
+        if "eiffel" in words:
+            chosen = chosen[:1] + [
+                Candidate(EIFFEL, "National Park Service · Alexandre-Gustave Eiffel biography", trust=0.95)
+            ]
         if {"statue", "liberty"} <= words:
-            chosen.append(Candidate(NPS, "National Park Service · Statue of Liberty history", trust=0.95))
+            chosen.append(
+                Candidate(LIBERTY, "Creating the Statue of Liberty · National Park Service", trust=0.95)
+            )
         return chosen
     if "iana" in words and words & {"character", "charset", "mibenums", "mibenum", "utf"}:
         return [Candidate(url, title, trust=0.99) for title, url in REFERENCES if "character sets" in title]
@@ -425,17 +448,19 @@ def measured_results(candidates, search_url, query):
     ]
     if not primary:
         return candidates
-    report = primary[0]
+    # Use the query topic to choose the report, even if other experiments are returned.
+    report = max(primary, key=lambda d: len(set(terms(d.title)) & set(terms(query))))
+    primary = [report]
     try:
         final, media, body = fetch(report.url, headers={"Accept": "text/html"}, max_bytes=250000)
         if "html" not in media:
-            return candidates
+            return primary
         soup = BeautifulSoup(body, "lxml")
         for a in soup.select("a[href]"):
             data = urljoin(final, a["href"])
             title = a.get_text(" ", strip=True)
             if (
-                urlsplit(data).scheme == "https"
+                urlsplit(data).scheme == urlsplit(search_url).scheme
                 and urlsplit(data).netloc == urlsplit(search_url).netloc
                 and re.search(r"csv|raw (data|results)", title, re.I)
                 and not DIRECTIVE.search(title)
@@ -445,4 +470,4 @@ def measured_results(candidates, search_url, query):
                 ]
     except (FetchError, ValueError):
         pass
-    return candidates
+    return primary

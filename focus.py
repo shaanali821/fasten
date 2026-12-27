@@ -8,7 +8,7 @@ from threading import Lock
 
 from passages import Passage
 import laureates
-from publications import NPS
+from publications import NPS, LIBERTY, EIFFEL, CASELAW, CENSUS
 from publications import RELEASE_DATES
 from safeguards import DIRECTIVE
 from search import terms
@@ -157,6 +157,34 @@ def select(url, query, passages, ordered):
         return safe[0]
     if url in RELEASE_DATES:
         return safe[0]
+    if url.startswith(laureates.ROOT):
+        facts = [p.content for p in safe if p.title.casefold() == "facts"]
+        if facts:
+            return excerpt(
+                "Facts",
+                ["\n".join(" ".join(line.split()) for line in block.splitlines()) for block in facts],
+            )
+    if url.startswith(CASELAW):
+        return legal([p for p in safe if p.title.endswith(" · majority")], query)
+    if url == CENSUS:
+        regions = words - set(
+            terms("United States census state rankings population compared to preceding census")
+        )
+        lines = [
+            l
+            for p in safe
+            for l in p.content.splitlines()
+            if regions & set(terms(l))
+            and re.search(r"\d,\d{3}", l)
+            and any(not w.isdigit() for w in regions & set(terms(l)))
+        ]
+        if lines:
+            return excerpt("Census · population by state", lines[:4], "table")
+    if url in {EIFFEL, LIBERTY}:
+        return excerpt(
+            "National Park Service · History",
+            [p.content for p in safe if re.search(r"born on|dedicat|officially unveiled", p.content, re.I)],
+        )
     if url == laureates.URL:
         return excerpt(
             "Award records · prize, laureate, birth and citation", laureates.matches(query, safe), "table"
@@ -177,6 +205,32 @@ def select(url, query, passages, ordered):
             )
         ]
         if tables:
+            # A footnote letter is not a value. Extract matched rows across continued
+            # pages under the same dated header when a Notes column intervenes.
+            grouped = {}
+            for table in tables:
+                lines = table.content.splitlines()
+                for i, head in enumerate(lines[:3]):
+                    if "| Notes |" not in head:
+                        continue
+                    years = re.findall(r"\b(?:19|20)\d{2}\b", head)
+                    if not years or not all(y in q for y in years):
+                        continue
+                    group = grouped.setdefault(head, [])
+                    for row in lines[i + 1 :]:
+                        cells = [c.strip() for c in row.split("|")]
+                        if (
+                            len(cells) > len(years)
+                            and cells[0]
+                            and cells[0].lower() in q
+                            and all(re.search(r"\d", x) for x in cells[-len(years) :])
+                        ):
+                            group.append(" | ".join([cells[0]] + cells[-len(years) :]))
+            for head, group in grouped.items():
+                if len(group) >= 2:
+                    return excerpt(
+                        tables[0].title, [head.replace("| Notes |", "|") + "\n" + "\n".join(group)], "table"
+                    )
             # Keep source dates, units and neighboring lines for disambiguation.
             return excerpt(tables[0].title, [p.content for p in tables[:3]], "table")
     if "aclanthology.org/" in url:
@@ -200,6 +254,14 @@ def select(url, query, passages, ordered):
                 re.I,
             ):
                 facts.append(line[max(0, m.start() - 75) : m.end() + 165])
+        # Identify the edition in the passage and separate overall totals from subtracks.
+        edition = re.search(r"/(20\d{2})\.acl-", url)
+        totals = [s for s in facts if re.search(r"in total", s, re.I)]
+        if totals and edition:
+            return excerpt(
+                "Proceedings · selection statistics",
+                ["ACL " + edition[1] + " · Main Conference\n" + totals[0]],
+            )
         return excerpt("Proceedings · selection statistics", facts or [p.content for p in top[:2]])
     if "iana.org/" in url and "mibenum" in q:
         codes = []
@@ -245,9 +307,7 @@ def select(url, query, passages, ordered):
                             if dates and dates[0] in q:
                                 return excerpt(
                                     p.title,
-                                    [
-                                        f"State | Resident population {dates[0]} census\n{c} | {cells[i + 1]}"
-                                    ],
+                                    [header + "\n" + line],
                                     "table",
                                 )
                             return excerpt(p.title, [header, line], "table")

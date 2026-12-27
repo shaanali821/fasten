@@ -112,3 +112,9 @@ python server.py --port 8787
 ```
 
 The mirror holds original public documents for up to 24 hours. Uncached pages are fetched on demand. The raw files stay out of Git. Limitations include source availability, changes to upstream page formats, scanned PDFs and ambiguous wording. The organizer's agent chooses the final answer.
+
+### Additional public sources and reproducibility
+
+The preview uses selected Nobel Foundation fact sheets, National Park Service history pages, Census Bureau tables and Harvard Caselaw Access Project opinions. The profile directory in `laureates.py` is a publication index. The content is fetched at read time or from an optional local mirror. A reader using their own hosted Fasten instance can export the public Facts sections via `python sync_profiles.py https://YOUR-SERVICE.onrender.com "$FASTEN_LIBRARY"`. These files contain the published URL and extracted passages returned by that instance. They have the same 24-hour expiry as other mirrored sources. Keep the mirror private and outside the repository. Account reads never use it.
+
+The hosted service reads supported sources directly. Some publishers return different responses to different networks. An official practice score describes the specific local run, including its available documents. It cannot establish equivalent access from every deployment.
